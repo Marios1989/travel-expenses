@@ -67,7 +67,7 @@ class Expense(models.Model):
 
     def clean(self):
         super().clean()
-        if self.trip and self.date:
+        if self.trip_id and self.date:
             if self.trip.start_date and self.trip.end_date:
                 if not (self.trip.start_date <= self.date <= self.trip.end_date):
                     raise ValidationError(
