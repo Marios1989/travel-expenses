@@ -56,22 +56,13 @@ def add_expense(request, trip_pk):
     """Προσθήκη νέου εξόδου σε συγκεκριμένο ταξίδι"""
     trip = _get_accessible_trip(request.user, trip_pk)
 
- if form.is_valid():
-            expense = form.save(commit=False)
-            expense.trip = trip
-            if trip.start_date and trip.end_date and not (trip.start_date <= expense.date <= trip.end_date):
-                form.add_error(
-                    'date',
-                    f"Η ημερομηνία εξόδου πρέπει να είναι μεταξύ {trip.start_date} και {trip.end_date}."
-                )
-            else:
-                try:
-                    expense.save()
-                    return redirect('trips:trip_detail', pk=trip.pk)
-                except Exception as exc:
-                    form.add_error(None, f"Σφάλμα κατά την αποθήκευση: {exc}")
+    if request.method == 'POST':
+        form = ExpenseForm(request.POST, instance=Expense(trip=trip))
+        if form.is_valid():
+            form.save()
+            return redirect('trips:trip_detail', pk=trip.pk)
     else:
-        form = ExpenseForm()
+        form = ExpenseForm(instance=Expense(trip=trip))
 
     return render(request, 'trips/add_expense.html', {'form': form, 'trip': trip})
 
