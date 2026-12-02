@@ -45,8 +45,8 @@ def trip_detail(request, pk):
     context = {
         'trip': trip,
         'totals': totals,
-       
         'balance': balance,
+        'is_manager': _is_manager(request.user),
     }
     return render(request, 'trips/trip_detail.html', context)
 
