@@ -57,14 +57,12 @@ def add_expense(request, trip_pk):
     trip = _get_accessible_trip(request.user, trip_pk)
 
     if request.method == 'POST':
-        form = ExpenseForm(request.POST)
+        form = ExpenseForm(request.POST, instance=Expense(trip=trip))
         if form.is_valid():
-            expense = form.save(commit=False)
-            expense.trip = trip
-            expense.save()
+            form.save()
             return redirect('trips:trip_detail', pk=trip.pk)
     else:
-        form = ExpenseForm()
+        form = ExpenseForm(instance=Expense(trip=trip))
 
     return render(request, 'trips/add_expense.html', {'form': form, 'trip': trip})
 
