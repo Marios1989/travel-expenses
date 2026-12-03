@@ -1,30 +1,55 @@
 from datetime import date
-from datetime import date
-from django.test import TestCase
 from decimal import Decimal
-from datetime import date
-from trips.models import Trip, Expense, AdvancePayment, Category, Project
-from trips.calculators import calculate_trip_totals
+
 from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+
+from trips.calculators import calculate_trip_totals
+from trips.models import AdvancePayment, Category, Expense, Project, Trip
 
 User = get_user_model()
 
-class TripCalculatorTestCase(TestCase):
+
+class BaseTripTestCase(TestCase):
+    """Κοινά δεδομένα: ένας manager, δύο ταξιδιώτες και ένα ταξίδι του πρώτου ταξιδιώτη."""
+
     def setUp(self):
-        self.traveler = User.objects.create_user(username='marios', password='password')
-        self.project = Project.objects.create(code="PRJ01", name="Ερευνητικό Έργο Α")
-        self.category = Category.objects.create(name="Διαμονή")
+        self.manager = User.objects.create_user(
+            username='manager1', password='test-pass-123', role='manager'
+        )
+        self.traveler = User.objects.create_user(
+            username='traveler1', password='test-pass-123', role='traveler'
+        )
+        self.other_traveler = User.objects.create_user(
+            username='traveler2', password='test-pass-123', role='traveler'
+        )
+        self.project = Project.objects.create(code='PRJ01', name='Ερευνητικό Έργο Α')
+        self.category = Category.objects.create(name='Διαμονή')
         self.trip = Trip.objects.create(
-            code="TRIP01",
-            title="Ερευνητικό Ταξίδι",
+            code='TRIP01',
+            title='Ερευνητικό Ταξίδι',
             project=self.project,
             traveler=self.traveler,
             start_date=date(2026, 11, 18),
-            end_date=date(2026, 11, 22)
+            end_date=date(2026, 11, 22),
         )
 
+    def make_expense(self, status='PENDING', traveler_paid='100.00'):
+        return Expense.objects.create(
+            trip=self.trip,
+            category=self.category,
+            date=date(2026, 11, 19),
+            amount_in_currency=Decimal(traveler_paid),
+            corporate_paid=Decimal('0.00'),
+            traveler_paid=Decimal(traveler_paid),
+            status=status,
+        )
+
+
+class TripCalculatorTestCase(BaseTripTestCase):
     def test_trip_financial_calculations(self):
-        # Δημιουργία εξόδου σύμφωνα με το παράδειγμα: 610,77 corporate + 105,55 traveler = 716,32 συνολικό
+        # 610,77 corporate + 105,55 traveler = 716,32 συνολικό
         expense = Expense.objects.create(
             trip=self.trip,
             category=self.category,
@@ -32,34 +57,139 @@ class TripCalculatorTestCase(TestCase):
             amount_in_currency=Decimal('716.32'),
             corporate_paid=Decimal('610.77'),
             traveler_paid=Decimal('105.55'),
-            status='PENDING'
+            status='PENDING',
         )
-        
-        # 1. Έλεγχος αρχικού δηλωμένου κόστους
+
         totals = calculate_trip_totals(self.trip)
         self.assertEqual(totals['total_declared'], Decimal('716.32'))
-        self.assertEqual(totals['total_approved'], Decimal('0.00')) # Αρχικά 0 μέχρι να εγκριθεί!
+        self.assertEqual(totals['total_approved'], Decimal('0.00'))
 
-        # 2. Έγκριση με μερική απόρριψη/μείωση ή έγκριση ως έχει
         expense.status = 'APPROVED'
         expense.save()
-        
         totals = calculate_trip_totals(self.trip)
         self.assertEqual(totals['total_approved'], Decimal('716.32'))
 
-        # 3. Προσθήκη προκαταβολής 50.00 €
         AdvancePayment.objects.create(
             trip=self.trip,
             date=date(2026, 11, 17),
             amount=Decimal('50.00'),
-            reference='Προκαταβολή ταξιδιού'
+            reference='Προκαταβολή ταξιδιού',
         )
-        
         totals = calculate_trip_totals(self.trip)
         self.assertEqual(totals['total_advances'], Decimal('50.00'))
 
-    def test_traveler_cannot_access_other_traveler_trip(self):     
-         other_traveler = User.objects.create_user(username='other_user', password='password')
-         self.client.login(username='other_user', password='password')
-         response = self.client.get(f'/trips/{self.trip.pk}/')  # ή reverse('trips:trip_detail', args=[self.trip.pk])
-         self.assertEqual(response.status_code, 404)
+
+class TripAccessTestCase(BaseTripTestCase):
+    def test_anonymous_user_is_redirected_to_login(self):
+        url = reverse('trips:trip_detail', args=[self.trip.pk])
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/accounts/login/', response['Location'])
+
+    def test_traveler_cannot_access_other_traveler_trip(self):
+        self.client.login(username='traveler2', password='test-pass-123')
+        url = reverse('trips:trip_detail', args=[self.trip.pk])
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_traveler_can_access_own_trip(self):
+        self.client.login(username='traveler1', password='test-pass-123')
+        url = reverse('trips:trip_detail', args=[self.trip.pk])
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+    def test_manager_can_access_any_trip(self):
+        self.client.login(username='manager1', password='test-pass-123')
+        url = reverse('trips:trip_detail', args=[self.trip.pk])
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+
+class ExpenseApprovalTestCase(BaseTripTestCase):
+    def test_traveler_cannot_approve_expense(self):
+        expense = self.make_expense()
+        self.client.login(username='traveler1', password='test-pass-123')
+        response = self.client.post(reverse('trips:expense_approve', args=[expense.pk]))
+        self.assertEqual(response.status_code, 403)
+        expense.refresh_from_db()
+        self.assertEqual(expense.status, 'PENDING')
+        self.assertFalse(expense.is_approved)
+
+    def test_traveler_cannot_reject_expense(self):
+        expense = self.make_expense()
+        self.client.login(username='traveler1', password='test-pass-123')
+        response = self.client.post(reverse('trips:expense_reject', args=[expense.pk]))
+        self.assertEqual(response.status_code, 403)
+        expense.refresh_from_db()
+        self.assertEqual(expense.status, 'PENDING')
+
+    def test_manager_can_approve_expense(self):
+        expense = self.make_expense()
+        self.client.login(username='manager1', password='test-pass-123')
+        response = self.client.post(reverse('trips:expense_approve', args=[expense.pk]))
+        self.assertRedirects(
+            response, reverse('trips:trip_detail', args=[self.trip.pk])
+        )
+        expense.refresh_from_db()
+        self.assertEqual(expense.status, 'APPROVED')
+        self.assertTrue(expense.is_approved)
+
+    def test_manager_can_reject_expense(self):
+        expense = self.make_expense(status='APPROVED')
+        self.client.login(username='manager1', password='test-pass-123')
+        self.client.post(reverse('trips:expense_reject', args=[expense.pk]))
+        expense.refresh_from_db()
+        self.assertEqual(expense.status, 'REJECTED')
+        self.assertFalse(expense.is_approved)
+
+    def test_approve_requires_post(self):
+        expense = self.make_expense()
+        self.client.login(username='manager1', password='test-pass-123')
+        response = self.client.get(reverse('trips:expense_approve', args=[expense.pk]))
+        self.assertEqual(response.status_code, 405)
+
+    def test_approve_buttons_visible_only_to_manager(self):
+        expense = self.make_expense()
+        approve_url = reverse('trips:expense_approve', args=[expense.pk])
+        detail_url = reverse('trips:trip_detail', args=[self.trip.pk])
+
+        self.client.login(username='traveler1', password='test-pass-123')
+        self.assertNotContains(self.client.get(detail_url), approve_url)
+        self.client.logout()
+
+        self.client.login(username='manager1', password='test-pass-123')
+        self.assertContains(self.client.get(detail_url), approve_url)
+
+
+class AddExpenseTestCase(BaseTripTestCase):
+    def expense_payload(self, expense_date):
+        return {
+            'category': self.category.pk,
+            'date': expense_date,
+            'amount_in_currency': '50',
+            'currency': 'EUR',
+            'exchange_rate': '1.000000',
+            'corporate_paid': '0.00',
+            'traveler_paid': '50',
+            'description': 'Δοκιμαστικό έξοδο',
+        }
+
+    def test_valid_expense_is_saved_on_the_trip(self):
+        self.client.login(username='traveler1', password='test-pass-123')
+        url = reverse('trips:add_expense', args=[self.trip.pk])
+        response = self.client.post(url, self.expense_payload('2026-11-19'))
+        self.assertRedirects(
+            response, reverse('trips:trip_detail', args=[self.trip.pk])
+        )
+        self.assertEqual(self.trip.expenses.count(), 1)
+
+    def test_expense_outside_trip_dates_is_rejected(self):
+        self.client.login(username='traveler1', password='test-pass-123')
+        url = reverse('trips:add_expense', args=[self.trip.pk])
+        response = self.client.post(url, self.expense_payload('2023-01-01'))
+        self.assertEqual(response.status_code, 200)  # η φόρμα ξαναεμφανίζεται με σφάλμα
+        self.assertEqual(self.trip.expenses.count(), 0)
+
+    def test_traveler_cannot_add_expense_to_other_travelers_trip(self):
+        self.client.login(username='traveler2', password='test-pass-123')
+        url = reverse('trips:add_expense', args=[self.trip.pk])
+        response = self.client.post(url, self.expense_payload('2026-11-19'))
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.trip.expenses.count(), 0)
