@@ -193,3 +193,72 @@ class AddExpenseTestCase(BaseTripTestCase):
         response = self.client.post(url, self.expense_payload('2026-11-19'))
         self.assertEqual(response.status_code, 404)
         self.assertEqual(self.trip.expenses.count(), 0)
+
+
+class AddTripTestCase(BaseTripTestCase):
+    def trip_payload(self, traveler=None, **overrides):
+        data = {
+            'code': 'TRIP99',
+            'title': 'Νέο Ταξίδι',
+            'project': self.project.pk,
+            'start_date': '2026-12-01',
+            'end_date': '2026-12-05',
+        }
+        if traveler is not None:
+            data['traveler'] = traveler.pk
+        data.update(overrides)
+        return data
+
+    def test_traveler_form_has_no_traveler_field(self):
+        self.client.login(username='traveler1', password='test-pass-123')
+        response = self.client.get(reverse('trips:add_trip'))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('traveler', response.context['form'].fields)
+
+    def test_traveler_cannot_create_trip_for_someone_else(self):
+        self.client.login(username='traveler1', password='test-pass-123')
+        self.client.post(
+            reverse('trips:add_trip'), self.trip_payload(traveler=self.other_traveler)
+        )
+        trip = Trip.objects.get(code='TRIP99')
+        self.assertEqual(trip.traveler, self.traveler)
+
+    def test_manager_can_choose_the_traveler(self):
+        self.client.login(username='manager1', password='test-pass-123')
+        response = self.client.get(reverse('trips:add_trip'))
+        self.assertIn('traveler', response.context['form'].fields)
+        self.client.post(
+            reverse('trips:add_trip'), self.trip_payload(traveler=self.other_traveler)
+        )
+        trip = Trip.objects.get(code='TRIP99')
+        self.assertEqual(trip.traveler, self.other_traveler)
+
+    def test_end_date_before_start_date_is_rejected(self):
+        self.client.login(username='manager1', password='test-pass-123')
+        response = self.client.post(
+            reverse('trips:add_trip'),
+            self.trip_payload(
+                traveler=self.traveler, start_date='2026-12-10', end_date='2026-12-01'
+            ),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Trip.objects.filter(code='TRIP99').exists())
+
+
+class LogoutTestCase(BaseTripTestCase):
+    def test_logout_requires_post_and_redirects_to_login(self):
+        self.client.login(username='traveler1', password='test-pass-123')
+        self.assertEqual(self.client.get(reverse('logout')).status_code, 405)
+        response = self.client.post(reverse('logout'))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/accounts/login/', response['Location'])
+        # μετά το logout η λίστα ταξιδιών ξαναζητά σύνδεση
+        self.assertEqual(self.client.get(reverse('trips:trip_list')).status_code, 302)
+
+    def test_logout_form_is_shown_on_main_pages(self):
+        self.client.login(username='traveler1', password='test-pass-123')
+        logout_action = 'action="%s"' % reverse('logout')
+        list_page = self.client.get(reverse('trips:trip_list'))
+        detail_page = self.client.get(reverse('trips:trip_detail', args=[self.trip.pk]))
+        self.assertContains(list_page, logout_action)
+        self.assertContains(detail_page, logout_action)
