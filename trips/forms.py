@@ -50,6 +50,20 @@ class TripForm(forms.ModelForm):
             'title': forms.TextInput(attrs={'class': 'form-control'}),
             'project': forms.Select(attrs={'class': 'form-select'}),
             'traveler': forms.Select(attrs={'class': 'form-select'}),
-            'start_date': forms.DateInput(attrs={'type': 'date', 'class': 'form-control'}),
-            'end_date': forms.DateInput(attrs={'type': 'date', 'class': 'form-control'}),
+            'start_date': forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}),
+            'end_date': forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}),
         }
+
+    def __init__(self, *args, can_choose_traveler=True, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not can_choose_traveler:
+            del self.fields['traveler']
+
+    def clean(self):
+        cleaned = super().clean()
+        start, end = cleaned.get('start_date'), cleaned.get('end_date')
+        if start and end and end < start:
+            raise forms.ValidationError(
+                'Η ημερομηνία λήξης δεν μπορεί να είναι πριν από την έναρξη.'
+            )
+        return cleaned
