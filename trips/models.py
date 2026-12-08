@@ -71,7 +71,7 @@ class Expense(models.Model):
             if self.trip.start_date and self.trip.end_date:
                 if not (self.trip.start_date <= self.date <= self.trip.end_date):
                     raise ValidationError(
-                        f"Προειδοποίηση: Η ημερομηνία εξόδου ({self.date}) "
+                        f"Σφάλμα : Η ημερομηνία εξόδου ({self.date}) "
                         f"βρίσκεται εκτός των ημερομηνιών του ταξιδιού "
                         f"({self.trip.start_date} έως {self.trip.end_date})."
                     )
