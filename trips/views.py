@@ -182,15 +182,16 @@ def expense_reject(request, pk):
 
 @login_required
 def add_trip(request):
+    is_manager = _is_manager(request.user)
     if request.method == 'POST':
-        form = TripForm(request.POST)
+        form = TripForm(request.POST, can_choose_traveler=is_manager)
         if form.is_valid():
             trip = form.save(commit=False)
-            if not _is_manager(request.user) or not trip.traveler:
+            if not is_manager or not trip.traveler_id:
                 trip.traveler = request.user
             trip.save()
             return redirect('trips:trip_detail', pk=trip.pk)
     else:
-        form = TripForm()
+        form = TripForm(can_choose_traveler=is_manager)
 
     return render(request, 'trips/add_trip.html', {'form': form})
