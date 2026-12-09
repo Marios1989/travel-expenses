@@ -296,3 +296,21 @@ class ExpenseFormDatesTestCase(BaseTripTestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, '01/01/2023')
+
+class TripListPageTestCase(BaseTripTestCase):
+    def test_new_trip_button_appears_once_with_many_trips(self):
+        Trip.objects.create(
+            code='TRIP02', title='Δεύτερο', project=self.project,
+            traveler=self.traveler,
+            start_date=date(2026, 12, 1), end_date=date(2026, 12, 3),
+        )
+        self.client.login(username='traveler1', password='test-pass-123')
+        response = self.client.get(reverse('trips:trip_list'))
+        self.assertContains(
+            response, 'href="%s"' % reverse('trips:add_trip'), count=1
+        )
+
+    def test_new_trip_button_visible_when_user_has_no_trips(self):
+        self.client.login(username='traveler2', password='test-pass-123')
+        response = self.client.get(reverse('trips:trip_list'))
+        self.assertContains(response, 'href="%s"' % reverse('trips:add_trip'))
