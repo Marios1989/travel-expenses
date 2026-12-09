@@ -262,3 +262,37 @@ class LogoutTestCase(BaseTripTestCase):
         detail_page = self.client.get(reverse('trips:trip_detail', args=[self.trip.pk]))
         self.assertContains(list_page, logout_action)
         self.assertContains(detail_page, logout_action)
+
+class ExpenseFormDatesTestCase(BaseTripTestCase):
+    """Βήματα 4-5: min/max, αρχική ημερομηνία και μορφή d/m/Y στη φόρμα εξόδου."""
+
+    def test_new_expense_form_is_prefilled_with_trip_start(self):
+        self.client.login(username='traveler1', password='test-pass-123')
+        response = self.client.get(reverse('trips:add_expense', args=[self.trip.pk]))
+        self.assertContains(response, 'value="2026-11-18"')
+        self.assertContains(response, 'min="2026-11-18"')
+        self.assertContains(response, 'max="2026-11-22"')
+        self.assertContains(response, '18/11/2026')
+
+    def test_edit_expense_form_keeps_its_own_date(self):
+        expense = self.make_expense()  # ημερομηνία 2026-11-19
+        self.client.login(username='traveler1', password='test-pass-123')
+        response = self.client.get(reverse('trips:expense_edit', args=[expense.pk]))
+        self.assertContains(response, 'value="2026-11-19"')
+
+    def test_out_of_range_error_message_uses_dmy_format(self):
+        self.client.login(username='traveler1', password='test-pass-123')
+        response = self.client.post(
+            reverse('trips:add_expense', args=[self.trip.pk]),
+            {
+                'category': self.category.pk,
+                'date': '2023-01-01',
+                'amount_in_currency': '50',
+                'currency': 'EUR',
+                'exchange_rate': '1.000000',
+                'corporate_paid': '0.00',
+                'traveler_paid': '50',
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, '01/01/2023')
