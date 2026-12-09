@@ -71,7 +71,7 @@
                         {% for expense in trip.expenses.all %}
                         <tr>
                             <td>{{ expense.category }}</td>
-                            <td>{{ expense.date }}</td>
+                            <td>{{ expense.date|date:"d/m/Y" }}</td>
                             <td>{{ expense.amount_in_currency }} {{ expense.currency }}</td>
                             <td>{{ expense.description }}</td>
                             <td>
@@ -126,7 +126,7 @@
                     <tbody>
                         {% for advance in trip.advances.all %}
                         <tr>
-                            <td>{{ advance.date }}</td>
+                            <td>{{ advance.date|date:"d/m/Y" }}</td>
                             <td>{{ advance.amount }} €</td>
                             <td>{{ advance.reference }}</td>
                             <td class="text-end">
