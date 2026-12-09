@@ -67,15 +67,29 @@ class Expense(models.Model):
 
     def clean(self):
         super().clean()
+        errors = []
+
         if self.trip_id and self.date:  # type: ignore
             if self.trip.start_date and self.trip.end_date:
                 if not (self.trip.start_date <= self.date <= self.trip.end_date):
-                    raise ValidationError(
+                    errors.append(
                         f"Σφάλμα: Η ημερομηνία εξόδου ({self.date.strftime('%d/%m/%Y')}) "
                         f"βρίσκεται εκτός των ημερομηνιών του ταξιδιού "
                         f"({self.trip.start_date.strftime('%d/%m/%Y')} έως "
                         f"{self.trip.end_date.strftime('%d/%m/%Y')})."
                     )
+
+        if self.amount_in_currency is not None:
+            total = self.calculate_total()
+            paid = (self.corporate_paid or Decimal('0.00')) + (self.traveler_paid or Decimal('0.00'))
+            if abs(total - paid) > Decimal('0.01'):
+                errors.append(
+                    f"Εταιρεία + ταξιδιώτης = {paid:.2f} €, ενώ το ποσό σε EUR "
+                    f"είναι {total:.2f} €. Τα δύο ποσά πρέπει να ταυτίζονται."
+                )
+
+        if errors:
+            raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
         self.is_approved = (self.status == 'APPROVED')

@@ -314,3 +314,38 @@ class TripListPageTestCase(BaseTripTestCase):
         self.client.login(username='traveler2', password='test-pass-123')
         response = self.client.get(reverse('trips:trip_list'))
         self.assertContains(response, 'href="%s"' % reverse('trips:add_trip'))
+
+class ExpensePaymentSplitTestCase(BaseTripTestCase):
+    def payload(self, amount, corporate, traveler, currency='EUR', rate='1.000000'):
+        return {
+            'category': self.category.pk,
+            'date': '2026-11-19',
+            'amount_in_currency': amount,
+            'currency': currency,
+            'exchange_rate': rate,
+            'corporate_paid': corporate,
+            'traveler_paid': traveler,
+            'description': 'Δοκιμή',
+        }
+
+    def post(self, data):
+        self.client.login(username='traveler1', password='test-pass-123')
+        return self.client.post(
+            reverse('trips:add_expense', args=[self.trip.pk]), data
+        )
+
+    def test_mismatched_split_is_rejected(self):
+        response = self.post(self.payload('170', '100', '15'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, '115.00')
+        self.assertContains(response, '170.00')
+        self.assertEqual(self.trip.expenses.count(), 0)
+
+    def test_matching_split_is_saved(self):
+        self.post(self.payload('170', '100', '70'))
+        self.assertEqual(self.trip.expenses.count(), 1)
+
+    def test_foreign_currency_split_uses_converted_amount(self):
+        # 110 USD με ισοτιμία 1,1 = 100 EUR
+        self.post(self.payload('110', '60', '40', currency='USD', rate='1.100000'))
+        self.assertEqual(self.trip.expenses.count(), 1)
