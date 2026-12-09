@@ -9,7 +9,7 @@ class ExpenseForm(forms.ModelForm):
             'exchange_rate', 'corporate_paid', 'traveler_paid', 'description'
         ]
         widgets = {
-            'date': forms.DateInput(attrs={'type': 'date', 'class': 'form-control'}),
+            'date': forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date', 'class': 'form-control'}),
             'category': forms.Select(attrs={'class': 'form-control'}),
             'amount_in_currency': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01'}),
             'currency': forms.TextInput(attrs={'class': 'form-control'}),
@@ -37,7 +37,7 @@ class AdvancePaymentForm(forms.ModelForm):
         model = AdvancePayment
         fields = ['amount', 'date', 'reference']
         widgets = {
-            'date': forms.DateInput(attrs={'type': 'date', 'class': 'form-control'}),
+            'date': forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date', 'class': 'form-control'}),
             'amount': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01'}),
             'reference': forms.TextInput(attrs={'class': 'form-control'}),
         }
@@ -50,8 +50,8 @@ class TripForm(forms.ModelForm):
             'title': forms.TextInput(attrs={'class': 'form-control'}),
             'project': forms.Select(attrs={'class': 'form-select'}),
             'traveler': forms.Select(attrs={'class': 'form-select'}),
-            'start_date': forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}),
-            'end_date': forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}),
+            'start_date': forms.DateInput(format='%Y-%m-%d', attrs={'class': 'form-control', 'type': 'date'}),
+            'end_date': forms.DateInput(format='%Y-%m-%d', attrs={'class': 'form-control', 'type': 'date'}),
         }
 
     def __init__(self, *args, can_choose_traveler=True, **kwargs):
