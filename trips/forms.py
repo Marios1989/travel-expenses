@@ -1,5 +1,6 @@
 from django import forms
 from .models import Trip, Expense, AdvancePayment
+from .models import Trip, Expense, AdvancePayment, Project
 
 class ExpenseForm(forms.ModelForm):
     class Meta:
@@ -39,6 +40,8 @@ class ExpenseForm(forms.ModelForm):
             self.fields['date'].widget.attrs['max'] = trip.end_date.isoformat()
             if self.initial.get('date') is None:
                 self.initial['date'] = trip.start_date
+
+
 class AdvancePaymentForm(forms.ModelForm):
     class Meta:
         model = AdvancePayment
@@ -51,9 +54,8 @@ class AdvancePaymentForm(forms.ModelForm):
 class TripForm(forms.ModelForm):
     class Meta:
         model = Trip
-        fields = ['code', 'title', 'project', 'traveler', 'start_date', 'end_date']
+        fields = ['title', 'project', 'traveler', 'start_date', 'end_date']
         widgets = {
-            'code': forms.TextInput(attrs={'class': 'form-control'}),
             'title': forms.TextInput(attrs={'class': 'form-control'}),
             'project': forms.Select(attrs={'class': 'form-select'}),
             'traveler': forms.Select(attrs={'class': 'form-select'}),
@@ -63,6 +65,7 @@ class TripForm(forms.ModelForm):
 
     def __init__(self, *args, can_choose_traveler=True, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields['project'].queryset = Project.objects.filter(is_active=True)
         if not can_choose_traveler:
             del self.fields['traveler']
 

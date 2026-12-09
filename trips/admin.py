@@ -13,10 +13,23 @@ class CustomUserAdmin(UserAdmin):
     list_display = ('username', 'email', 'role', 'is_active')
 
 
-admin.site.register(Project)
+@admin.register(Project)
+class ProjectAdmin(admin.ModelAdmin):
+    list_display = ('code', 'name', 'grant_agreement', 'is_active')
+    list_filter = ('is_active',)
+    search_fields = ('code', 'name', 'grant_agreement')
+
+
+@admin.register(Trip)
+class TripAdmin(admin.ModelAdmin):
+    list_display = ('code', 'title', 'project', 'traveler', 'start_date', 'end_date', 'status')
+    list_filter = ('status', 'project')
+    search_fields = ('code', 'title')
+    readonly_fields = ('code',)
+
+
 admin.site.register(Category)
 admin.site.register(AuditLog)
-admin.site.register(Trip)
 admin.site.register(Expense)
 admin.site.register(AdvancePayment)
 admin.site.register(Settlement)

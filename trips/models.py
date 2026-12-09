@@ -21,7 +21,9 @@ class Project(models.Model):
     is_active = models.BooleanField(default=True)
 
     def __str__(self):
-        return f"{self.code} - {self.name}"
+        if self.grant_agreement:
+            return f"{self.code} – {self.name} (GA {self.grant_agreement})"
+        return f"{self.code} – {self.name}"
 
 
 class Category(models.Model):
@@ -126,7 +128,7 @@ class Trip(models.Model):
         ('rejected', 'Απορρίφθηκε'),
         ('closed', 'Ολοκληρώθηκε'),
     )
-    code = models.CharField(max_length=50, unique=True)
+    code = models.CharField(max_length=50, unique=True, blank=True, editable=False)
     title = models.CharField(max_length=255)
     traveler = models.ForeignKey(User, on_delete=models.PROTECT, related_name='trips')
     project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name='trips')
@@ -134,6 +136,22 @@ class Trip(models.Model):
     end_date = models.DateField()
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='draft')
     is_active = models.BooleanField(default=True)
+
+    def save(self, *args, **kwargs):
+        if not self.code:
+            self.code = self._generate_code()
+        super().save(*args, **kwargs)
+
+    def _generate_code(self):
+        prefix = f"TRV-{self.start_date.year}-"
+        last = (
+            Trip.objects.filter(code__startswith=prefix)
+            .order_by('-code')
+            .values_list('code', flat=True)
+            .first()
+        )
+        number = int(last.rsplit('-', 1)[1]) + 1 if last else 1
+        return f"{prefix}{number:04d}"
 
     def __str__(self):
         return f"{self.code} - {self.title}"

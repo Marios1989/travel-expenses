@@ -198,7 +198,6 @@ class AddExpenseTestCase(BaseTripTestCase):
 class AddTripTestCase(BaseTripTestCase):
     def trip_payload(self, traveler=None, **overrides):
         data = {
-            'code': 'TRIP99',
             'title': 'Νέο Ταξίδι',
             'project': self.project.pk,
             'start_date': '2026-12-01',
@@ -220,7 +219,7 @@ class AddTripTestCase(BaseTripTestCase):
         self.client.post(
             reverse('trips:add_trip'), self.trip_payload(traveler=self.other_traveler)
         )
-        trip = Trip.objects.get(code='TRIP99')
+        trip = Trip.objects.get(title='Νέο Ταξίδι')
         self.assertEqual(trip.traveler, self.traveler)
 
     def test_manager_can_choose_the_traveler(self):
@@ -230,7 +229,7 @@ class AddTripTestCase(BaseTripTestCase):
         self.client.post(
             reverse('trips:add_trip'), self.trip_payload(traveler=self.other_traveler)
         )
-        trip = Trip.objects.get(code='TRIP99')
+        trip = Trip.objects.get(title='Νέο Ταξίδι')
         self.assertEqual(trip.traveler, self.other_traveler)
 
     def test_end_date_before_start_date_is_rejected(self):
@@ -242,7 +241,7 @@ class AddTripTestCase(BaseTripTestCase):
             ),
         )
         self.assertEqual(response.status_code, 200)
-        self.assertFalse(Trip.objects.filter(code='TRIP99').exists())
+        self.assertFalse(Trip.objects.filter(title='Νέο Ταξίδι').exists())
 
 
 class LogoutTestCase(BaseTripTestCase):
@@ -349,3 +348,44 @@ class ExpensePaymentSplitTestCase(BaseTripTestCase):
         # 110 USD με ισοτιμία 1,1 = 100 EUR
         self.post(self.payload('110', '60', '40', currency='USD', rate='1.100000'))
         self.assertEqual(self.trip.expenses.count(), 1)
+
+class TripCodeTestCase(BaseTripTestCase):
+    def create_trip(self, start):
+        return Trip.objects.create(
+            title='Αυτόματο', project=self.project, traveler=self.traveler,
+            start_date=start, end_date=start,
+        )
+
+    def test_code_is_generated_automatically(self):
+        self.assertEqual(self.create_trip(date(2026, 12, 1)).code, 'TRV-2026-0001')
+
+    def test_codes_increment_and_are_unique(self):
+        first = self.create_trip(date(2026, 12, 1))
+        second = self.create_trip(date(2026, 12, 2))
+        self.assertEqual(first.code, 'TRV-2026-0001')
+        self.assertEqual(second.code, 'TRV-2026-0002')
+
+    def test_year_follows_start_date(self):
+        self.assertEqual(self.create_trip(date(2027, 1, 5)).code, 'TRV-2027-0001')
+
+    def test_existing_code_is_kept_on_save(self):
+        self.trip.title = 'Άλλος τίτλος'
+        self.trip.save()
+        self.trip.refresh_from_db()
+        self.assertEqual(self.trip.code, 'TRIP01')
+
+    def test_form_has_no_code_field_and_new_trip_gets_code(self):
+        self.client.login(username='traveler1', password='test-pass-123')
+        response = self.client.get(reverse('trips:add_trip'))
+        self.assertNotIn('code', response.context['form'].fields)
+        self.client.post(reverse('trips:add_trip'), {
+            'title': 'Από φόρμα', 'project': self.project.pk,
+            'start_date': '2026-12-01', 'end_date': '2026-12-05',
+        })
+        self.assertEqual(Trip.objects.get(title='Από φόρμα').code, 'TRV-2026-0001')
+
+    def test_inactive_projects_are_not_offered(self):
+        inactive = Project.objects.create(code='OLD', name='Παλιό', is_active=False)
+        self.client.login(username='traveler1', password='test-pass-123')
+        response = self.client.get(reverse('trips:add_trip'))
+        self.assertNotIn(inactive, response.context['form'].fields['project'].queryset)
