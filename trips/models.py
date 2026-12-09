@@ -65,17 +65,17 @@ class Expense(models.Model):
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='PENDING')
     is_approved = models.BooleanField(default=False)
 
-    def clean(self):
-    super().clean()
-    if self.trip_id and self.date:  # type: ignore
-        if self.trip.start_date and self.trip.end_date:
-            if not (self.trip.start_date <= self.date <= self.trip.end_date):
-                raise ValidationError(
-                    f"Σφάλμα: Η ημερομηνία εξόδου ({self.date.strftime('%d/%m/%Y')}) "
-                    f"βρίσκεται εκτός των ημερομηνιών του ταξιδιού "
-                    f"({self.trip.start_date.strftime('%d/%m/%Y')} έως "
-                    f"{self.trip.end_date.strftime('%d/%m/%Y')})."
-                )
+       def clean(self):
+        super().clean()
+        if self.trip_id and self.date:  # type: ignore
+            if self.trip.start_date and self.trip.end_date:
+                if not (self.trip.start_date <= self.date <= self.trip.end_date):
+                    raise ValidationError(
+                        f"Σφάλμα: Η ημερομηνία εξόδου ({self.date.strftime('%d/%m/%Y')}) "
+                        f"βρίσκεται εκτός των ημερομηνιών του ταξιδιού "
+                        f"({self.trip.start_date.strftime('%d/%m/%Y')} έως "
+                        f"{self.trip.end_date.strftime('%d/%m/%Y')})."
+                    )
 
     def save(self, *args, **kwargs):
         self.is_approved = (self.status == 'APPROVED')
