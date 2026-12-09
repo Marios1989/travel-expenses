@@ -65,7 +65,7 @@ class Expense(models.Model):
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='PENDING')
     is_approved = models.BooleanField(default=False)
 
-   def clean(self):
+    def clean(self):
         super().clean()
         if self.trip_id and self.date:  # type: ignore
             if self.trip.start_date and self.trip.end_date:
