@@ -31,15 +31,14 @@ class ExpenseForm(forms.ModelForm):
         help_texts = {
             'exchange_rate': 'Πόσες μονάδες ξένου νομίσματος αντιστοιχούν σε 1 EUR (για EUR βάλε 1).',
         }
-        def __init__(self, *args, **kwargs):
-         super().__init__(*args, **kwargs)
-         trip = self.instance.trip if self.instance.trip_id else None
-         if trip:
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        trip = self.instance.trip if self.instance.trip_id else None
+        if trip:
             self.fields['date'].widget.attrs['min'] = trip.start_date.isoformat()
             self.fields['date'].widget.attrs['max'] = trip.end_date.isoformat()
             if self.initial.get('date') is None:
                 self.initial['date'] = trip.start_date
-
 class AdvancePaymentForm(forms.ModelForm):
     class Meta:
         model = AdvancePayment
