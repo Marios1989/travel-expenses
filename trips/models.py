@@ -80,15 +80,15 @@ class Expense(models.Model):
     def save(self, *args, **kwargs):
         self.is_approved = (self.status == 'APPROVED')
         super().save(*args, **kwargs)
-
+        
     def calculate_total(self):
         rate = self.exchange_rate if self.exchange_rate and self.exchange_rate > 0 else Decimal('1')
         if self.currency == 'EUR':
-         eur_amount = self.amount_in_currency
+            eur_amount = self.amount_in_currency
         else:
-         eur_amount = self.amount_in_currency / rate
+            eur_amount = self.amount_in_currency / rate
         return eur_amount.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-        return round(self.amount_in_currency * self.exchange_rate, 2)
+    
 
     def __str__(self):    
         return f"{self.date} - {self.category}: {self.amount_in_currency} {self.currency}"
