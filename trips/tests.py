@@ -389,3 +389,11 @@ class TripCodeTestCase(BaseTripTestCase):
         self.client.login(username='traveler1', password='test-pass-123')
         response = self.client.get(reverse('trips:add_trip'))
         self.assertNotIn(inactive, response.context['form'].fields['project'].queryset)
+
+class LoginPageTestCase(TestCase):
+    def test_login_page_uses_base_layout_with_bootstrap(self):
+        response = self.client.get(reverse('login'))
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'trips/base.html')
+        self.assertContains(response, 'bootstrap')
+        self.assertContains(response, 'name="viewport"')
