@@ -453,4 +453,51 @@ class ProjectManagementTestCase(BaseTripTestCase):
         self.assertNotContains(self.client.get(reverse('trips:trip_list')), 'href="%s"' % link)
         self.client.logout()
         self.client.login(username='manager1', password='test-pass-123')
-        self.assertContains(self.client.get(reverse('trips:trip_list')), 'href="%s"' % link)        
+        self.assertContains(self.client.get(reverse('trips:trip_list')), 'href="%s"' % link)
+
+class CategoryManagementTestCase(BaseTripTestCase):
+    def test_default_categories_are_seeded(self):
+        for name in ['Αεροπορικά', 'Ξενοδοχείο', 'Taxi', 'Parking', 'Λοιπά']:
+            self.assertTrue(Category.objects.filter(name=name, is_active=True).exists())
+
+    def test_traveler_cannot_open_category_pages(self):
+        self.client.login(username='traveler1', password='test-pass-123')
+        self.assertEqual(self.client.get(reverse('trips:category_list')).status_code, 403)
+        response = self.client.post(reverse('trips:category_toggle', args=[self.category.pk]))
+        self.assertEqual(response.status_code, 403)
+        self.category.refresh_from_db()
+        self.assertTrue(self.category.is_active)
+
+    def test_manager_can_create_category(self):
+        self.client.login(username='manager1', password='test-pass-123')
+        self.client.post(reverse('trips:category_add'), {'name': 'Ασφάλιση', 'is_active': 'on'})
+        self.assertTrue(Category.objects.filter(name='Ασφάλιση', is_active=True).exists())
+
+    def test_toggle_deactivates_and_keeps_category(self):
+        self.client.login(username='manager1', password='test-pass-123')
+        self.client.post(reverse('trips:category_toggle', args=[self.category.pk]))
+        self.category.refresh_from_db()
+        self.assertFalse(self.category.is_active)
+
+    def test_inactive_category_hidden_in_new_expense_form(self):
+        self.category.is_active = False
+        self.category.save()
+        self.client.login(username='traveler1', password='test-pass-123')
+        form = self.client.get(reverse('trips:add_expense', args=[self.trip.pk])).context['form']
+        self.assertNotIn(self.category, form.fields['category'].queryset)
+
+    def test_old_expense_keeps_its_inactive_category_on_edit(self):
+        expense = self.make_expense()
+        self.category.is_active = False
+        self.category.save()
+        self.client.login(username='traveler1', password='test-pass-123')
+        form = self.client.get(reverse('trips:expense_edit', args=[expense.pk])).context['form']
+        self.assertIn(self.category, form.fields['category'].queryset)
+
+    def test_categories_menu_link_only_for_managers(self):
+        link = 'href="%s"' % reverse('trips:category_list')
+        self.client.login(username='traveler1', password='test-pass-123')
+        self.assertNotContains(self.client.get(reverse('trips:trip_list')), link)
+        self.client.logout()
+        self.client.login(username='manager1', password='test-pass-123')
+        self.assertContains(self.client.get(reverse('trips:trip_list')), link)                

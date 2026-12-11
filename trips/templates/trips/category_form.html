@@ -1,0 +1,17 @@
+{% extends "trips/base.html" %}
+
+{% block title %}{% if category %}Επεξεργασία Κατηγορίας{% else %}Νέα Κατηγορία{% endif %}{% endblock %}
+
+{% block content %}
+<div class="mx-auto" style="max-width: 500px;">
+    <div class="card shadow-sm p-4">
+        <h3 class="mb-4">{% if category %}✏️ Επεξεργασία Κατηγορίας{% else %}➕ Νέα Κατηγορία{% endif %}</h3>
+        <form method="post">
+            {% csrf_token %}
+            {{ form.as_p }}
+            <button type="submit" class="btn btn-success">Αποθήκευση</button>
+            <a href="{% url 'trips:category_list' %}" class="btn btn-secondary">Επιστροφή</a>
+        </form>
+    </div>
+</div>
+{% endblock %}

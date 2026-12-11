@@ -3,12 +3,10 @@ from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
 from django.core.exceptions import PermissionDenied
 from django.http import Http404
-from .models import Trip, Expense, AdvancePayment
-from .forms import ExpenseForm, AdvancePaymentForm, TripForm
 from .calculators import calculate_trip_totals
 from django.urls import reverse
-from .models import Trip, Expense, AdvancePayment, Project
-from .forms import ExpenseForm, AdvancePaymentForm, TripForm, ProjectForm
+from .models import Trip, Expense, AdvancePayment, Project,Category
+from .forms import ExpenseForm, AdvancePaymentForm, TripForm, ProjectForm,CategoryForm
 
 
 def _is_manager(user):
@@ -300,3 +298,59 @@ def project_toggle(request, pk):
     project.save(update_fields=['is_active'])
     return redirect('trips:project_list')
 
+@login_required
+def category_list(request):
+    if not _is_manager(request.user):
+        raise PermissionDenied
+    categories = Category.objects.order_by('-is_active', 'name')
+    return render(request, 'trips/category_list.html', {'categories': categories})
+
+
+@login_required
+def category_edit(request, pk=None):
+    if not _is_manager(request.user):
+        raise PermissionDenied
+    category = get_object_or_404(Category, pk=pk) if pk else None
+    if request.method == 'POST':
+        form = CategoryForm(request.POST, instance=category)
+        if form.is_valid():
+            form.save()
+            return redirect('trips:category_list')
+    else:
+        form = CategoryForm(instance=category)
+    return render(request, 'trips/category_form.html', {'form': form, 'category': category})
+
+
+@login_required
+@require_POST
+def category_toggle(request, pk):
+    if not _is_manager(request.user):
+        raise PermissionDenied
+    category = get_object_or_404(Category, pk=pk)
+    category.is_active = not category.is_active
+    category.save(update_fields=['is_active'])
+    return redirect('trips:category_list')
+
+@login_required
+def category_edit(request, pk=None):
+    if not _is_manager(request.user):
+        raise PermissionDenied
+    category = get_object_or_404(Category, pk=pk) if pk else None
+    if request.method == 'POST':
+        form = CategoryForm(request.POST, instance=category)
+        if form.is_valid():
+            form.save()
+            return redirect('trips:category_list')
+    else:
+        form = CategoryForm(instance=category)
+    return render(request, 'trips/category_form.html', {'form': form, 'category': category})
+
+@login_required
+@require_POST
+def category_toggle(request, pk):
+    if not _is_manager(request.user):
+        raise PermissionDenied
+    category = get_object_or_404(Category, pk=pk)
+    category.is_active = not category.is_active
+    category.save(update_fields=['is_active'])
+    return redirect('trips:category_list')

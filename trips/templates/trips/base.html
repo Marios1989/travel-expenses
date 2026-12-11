@@ -12,7 +12,8 @@
             <a class="navbar-brand" href="{% url 'trips:trip_list' %}">✈️ Ταξίδια &amp; Έξοδα</a>
             {% if user.is_authenticated %}
             {% if user.is_superuser or user.role == 'manager' %}
-            <a class="nav-link me-auto ms-3" href="{% url 'trips:project_list' %}">Έργα</a>
+            <a class="nav-link ms-3" href="{% url 'trips:project_list' %}">Έργα</a>
+            <a class="nav-link me-auto ms-2" href="{% url 'trips:category_list' %}">Κατηγορίες</a>
             {% endif %}
             <form method="post" action="{% url 'logout' %}" class="d-flex align-items-center mb-0">
                 {% csrf_token %}

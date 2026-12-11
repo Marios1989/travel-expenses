@@ -1,0 +1,51 @@
+{% extends "trips/base.html" %}
+
+{% block title %}Κατηγορίες εξόδων{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h2 class="mb-0">Κατηγορίες εξόδων</h2>
+    <a href="{% url 'trips:category_add' %}" class="btn btn-primary">+ Νέα Κατηγορία</a>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-body">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>Όνομα</th>
+                    <th>Κατάσταση</th>
+                    <th class="text-end">Ενέργειες</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for category in categories %}
+                <tr>
+                    <td>{{ category.name }}</td>
+                    <td>
+                        {% if category.is_active %}
+                            <span class="badge bg-success">Ενεργή</span>
+                        {% else %}
+                            <span class="badge bg-secondary">Ανενεργή</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end">
+                        <a href="{% url 'trips:category_edit' category.pk %}" class="btn btn-sm btn-outline-primary">✏️</a>
+                        <form method="post" action="{% url 'trips:category_toggle' category.pk %}" class="d-inline">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-sm btn-outline-secondary">
+                                {% if category.is_active %}Απενεργοποίηση{% else %}Ενεργοποίηση{% endif %}
+                            </button>
+                        </form>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="3" class="text-center text-muted">Δεν υπάρχουν κατηγορίες.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

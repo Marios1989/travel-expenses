@@ -1,5 +1,6 @@
 from django import forms
-from .models import Trip, Expense, AdvancePayment, Project
+from django.db.models import Q
+from .models import Trip, Expense, AdvancePayment, Project,Category
 
 class ExpenseForm(forms.ModelForm):
     class Meta:
@@ -33,6 +34,11 @@ class ExpenseForm(forms.ModelForm):
         }
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # Μόνο ενεργές κατηγορίες. Σε υπάρχον έξοδο κρατιέται και η δική του,
+        # ακόμα κι αν έχει απενεργοποιηθεί αργότερα.
+        self.fields['category'].queryset = Category.objects.filter(
+            Q(is_active=True) | Q(pk=self.instance.category_id)
+        )
         trip = self.instance.trip if self.instance.trip_id else None
         if trip:
             self.fields['date'].widget.attrs['min'] = trip.start_date.isoformat()
@@ -93,3 +99,16 @@ class ProjectForm(forms.ModelForm):
             'grant_agreement': 'Grant Agreement',
             'is_active': 'Ενεργό',
         }
+
+class CategoryForm(forms.ModelForm):
+    class Meta:
+        model = Category
+        fields = ['name', 'is_active']
+        widgets = {
+            'name': forms.TextInput(attrs={'class': 'form-control'}),
+            'is_active': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+        }
+        labels = {
+            'name': 'Όνομα κατηγορίας',
+            'is_active': 'Ενεργή',
+        }        
