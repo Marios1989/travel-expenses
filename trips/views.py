@@ -5,7 +5,7 @@ from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from .calculators import calculate_trip_totals
 from django.urls import reverse
-from .models import Trip, Expense, AdvancePayment, Project,Category
+from .models import Trip, Expense, AdvancePayment, Project,Category, User
 from .forms import ExpenseForm, AdvancePaymentForm, TripForm, ProjectForm,CategoryForm
 
 
@@ -354,3 +354,25 @@ def category_toggle(request, pk):
     category.is_active = not category.is_active
     category.save(update_fields=['is_active'])
     return redirect('trips:category_list')
+
+@login_required
+def user_list(request):
+    if not _is_manager(request.user):
+        raise PermissionDenied
+    users = User.objects.order_by('-is_active', 'username')
+    return render(request, 'trips/user_list.html', {'users': users})
+
+
+@login_required
+@require_POST
+def user_toggle(request, pk):
+    if not _is_manager(request.user):
+        raise PermissionDenied
+    target = get_object_or_404(User, pk=pk)
+    if target.pk == request.user.pk:
+        raise PermissionDenied  # δεν απενεργοποιείς τον εαυτό σου
+    if target.is_superuser and not request.user.is_superuser:
+        raise PermissionDenied
+    target.is_active = not target.is_active
+    target.save(update_fields=['is_active'])
+    return redirect('trips:user_list')

@@ -1,6 +1,6 @@
 from django import forms
 from django.db.models import Q
-from .models import Trip, Expense, AdvancePayment, Project,Category
+from .models import Trip, Expense, AdvancePayment, Project,Category,User
 
 class ExpenseForm(forms.ModelForm):
     class Meta:
@@ -71,7 +71,9 @@ class TripForm(forms.ModelForm):
     def __init__(self, *args, can_choose_traveler=True, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['project'].queryset = Project.objects.filter(is_active=True)
-        if not can_choose_traveler:
+        if can_choose_traveler:
+            self.fields['traveler'].queryset = User.objects.filter(is_active=True)
+        else:
             del self.fields['traveler']
 
     def clean(self):

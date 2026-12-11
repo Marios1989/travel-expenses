@@ -1,0 +1,53 @@
+{% extends "trips/base.html" %}
+
+{% block title %}Χρήστες{% endblock %}
+
+{% block content %}
+<h2 class="mb-3">Χρήστες</h2>
+
+<div class="card shadow-sm">
+    <div class="card-body">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>Όνομα χρήστη</th>
+                    <th>Email</th>
+                    <th>Ρόλος</th>
+                    <th>Κατάσταση</th>
+                    <th class="text-end">Ενέργειες</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for u in users %}
+                <tr>
+                    <td>{{ u.username }}</td>
+                    <td>{{ u.email|default:"—" }}</td>
+                    <td>{{ u.get_role_display }}{% if u.is_superuser %} (superuser){% endif %}</td>
+                    <td>
+                        {% if u.is_active %}
+                            <span class="badge bg-success">Ενεργός</span>
+                        {% else %}
+                            <span class="badge bg-secondary">Ανενεργός</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end">
+                        {% if u.pk == request.user.pk %}
+                            <span class="text-muted">Εσείς</span>
+                        {% elif u.is_superuser and not request.user.is_superuser %}
+                            <span class="text-muted">—</span>
+                        {% else %}
+                            <form method="post" action="{% url 'trips:user_toggle' u.pk %}" class="d-inline">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-outline-secondary">
+                                    {% if u.is_active %}Απενεργοποίηση{% else %}Ενεργοποίηση{% endif %}
+                                </button>
+                            </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

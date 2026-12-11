@@ -500,4 +500,80 @@ class CategoryManagementTestCase(BaseTripTestCase):
         self.assertNotContains(self.client.get(reverse('trips:trip_list')), link)
         self.client.logout()
         self.client.login(username='manager1', password='test-pass-123')
-        self.assertContains(self.client.get(reverse('trips:trip_list')), link)                
+        self.assertContains(self.client.get(reverse('trips:trip_list')), link)
+
+class UserManagementTestCase(BaseTripTestCase):
+    def toggle(self, user):
+        return self.client.post(reverse('trips:user_toggle', args=[user.pk]))
+
+    def test_traveler_cannot_open_or_toggle_users(self):
+        self.client.login(username='traveler1', password='test-pass-123')
+        self.assertEqual(self.client.get(reverse('trips:user_list')).status_code, 403)
+        self.assertEqual(self.toggle(self.other_traveler).status_code, 403)
+        self.other_traveler.refresh_from_db()
+        self.assertTrue(self.other_traveler.is_active)
+
+    def test_manager_deactivates_and_reactivates_user_without_deleting(self):
+        self.client.login(username='manager1', password='test-pass-123')
+        self.toggle(self.other_traveler)
+        self.other_traveler.refresh_from_db()
+        self.assertFalse(self.other_traveler.is_active)
+        self.assertTrue(User.objects.filter(pk=self.other_traveler.pk).exists())
+        self.toggle(self.other_traveler)
+        self.other_traveler.refresh_from_db()
+        self.assertTrue(self.other_traveler.is_active)
+
+    def test_inactive_user_cannot_login(self):
+        self.traveler.is_active = False
+        self.traveler.save()
+        self.assertFalse(
+            self.client.login(username='traveler1', password='test-pass-123')
+        )
+
+    def test_logged_in_user_loses_access_when_deactivated(self):
+        from django.test import Client
+        manager_client = Client()
+        manager_client.login(username='manager1', password='test-pass-123')
+        self.client.login(username='traveler1', password='test-pass-123')
+        self.assertEqual(self.client.get(reverse('trips:trip_list')).status_code, 200)
+        manager_client.post(reverse('trips:user_toggle', args=[self.traveler.pk]))
+        self.assertEqual(self.client.get(reverse('trips:trip_list')).status_code, 302)
+
+    def test_trips_of_inactive_user_remain(self):
+        self.client.login(username='manager1', password='test-pass-123')
+        self.toggle(self.traveler)
+        self.trip.refresh_from_db()
+        self.assertEqual(self.trip.traveler, self.traveler)
+        detail = self.client.get(reverse('trips:trip_detail', args=[self.trip.pk]))
+        self.assertEqual(detail.status_code, 200)
+        self.assertContains(detail, 'traveler1')
+
+    def test_inactive_user_not_offered_for_new_trips(self):
+        self.other_traveler.is_active = False
+        self.other_traveler.save()
+        self.client.login(username='manager1', password='test-pass-123')
+        form = self.client.get(reverse('trips:add_trip')).context['form']
+        queryset = form.fields['traveler'].queryset
+        self.assertNotIn(self.other_traveler, queryset)
+        self.assertIn(self.traveler, queryset)
+
+    def test_manager_cannot_deactivate_self(self):
+        self.client.login(username='manager1', password='test-pass-123')
+        self.assertEqual(self.toggle(self.manager).status_code, 403)
+        self.manager.refresh_from_db()
+        self.assertTrue(self.manager.is_active)
+
+    def test_non_superuser_manager_cannot_touch_superuser(self):
+        boss = User.objects.create_superuser('boss', password='test-pass-123')
+        self.client.login(username='manager1', password='test-pass-123')
+        self.assertEqual(self.toggle(boss).status_code, 403)
+        boss.refresh_from_db()
+        self.assertTrue(boss.is_active)
+
+    def test_users_menu_link_only_for_managers(self):
+        link = 'href="%s"' % reverse('trips:user_list')
+        self.client.login(username='traveler1', password='test-pass-123')
+        self.assertNotContains(self.client.get(reverse('trips:trip_list')), link)
+        self.client.logout()
+        self.client.login(username='manager1', password='test-pass-123')
+        self.assertContains(self.client.get(reverse('trips:trip_list')), link)                        
