@@ -7,6 +7,8 @@ from .models import Trip, Expense, AdvancePayment
 from .forms import ExpenseForm, AdvancePaymentForm, TripForm
 from .calculators import calculate_trip_totals
 from django.urls import reverse
+from .models import Trip, Expense, AdvancePayment, Project
+from .forms import ExpenseForm, AdvancePaymentForm, TripForm, ProjectForm
 
 
 def _is_manager(user):
@@ -195,3 +197,106 @@ def add_trip(request):
         form = TripForm(can_choose_traveler=is_manager)
 
     return render(request, 'trips/add_trip.html', {'form': form})
+
+@login_required
+def project_list(request):
+    if not _is_manager(request.user):
+        raise PermissionDenied
+    projects = Project.objects.order_by('-is_active', 'code')
+    return render(request, 'trips/project_list.html', {'projects': projects})
+
+
+@login_required
+def project_edit(request, pk=None):
+    if not _is_manager(request.user):
+        raise PermissionDenied
+    project = get_object_or_404(Project, pk=pk) if pk else None
+    if request.method == 'POST':
+        form = ProjectForm(request.POST, instance=project)
+        if form.is_valid():
+            form.save()
+            return redirect('trips:project_list')
+    else:
+        form = ProjectForm(instance=project)
+    return render(request, 'trips/project_form.html', {'form': form, 'project': project})
+
+
+@login_required
+def project_list(request):
+    if not _is_manager(request.user):
+        raise PermissionDenied
+    projects = Project.objects.order_by('-is_active', 'code')
+    return render(request, 'trips/project_list.html', {'projects': projects})
+
+
+@login_required
+def project_edit(request, pk=None):
+    if not _is_manager(request.user):
+        raise PermissionDenied
+    project = get_object_or_404(Project, pk=pk) if pk else None
+    if request.method == 'POST':
+        form = ProjectForm(request.POST, instance=project)
+        if form.is_valid():
+            form.save()
+            return redirect('trips:project_list')
+    else:
+        form = ProjectForm(instance=project)
+    return render(request, 'trips/project_form.html', {'form': form, 'project': project})
+
+@login_required
+def project_list(request):
+    if not _is_manager(request.user):
+        raise PermissionDenied
+    projects = Project.objects.order_by('-is_active', 'code')
+    return render(request, 'trips/project_list.html', {'projects': projects})
+
+
+@login_required
+def project_edit(request, pk=None):
+    if not _is_manager(request.user):
+        raise PermissionDenied
+    project = get_object_or_404(Project, pk=pk) if pk else None
+    if request.method == 'POST':
+        form = ProjectForm(request.POST, instance=project)
+        if form.is_valid():
+            form.save()
+            return redirect('trips:project_list')
+    else:
+        form = ProjectForm(instance=project)
+    return render(request, 'trips/project_form.html', {'form': form, 'project': project})
+
+
+@login_required
+@require_POST
+def project_toggle(request, pk):
+    if not _is_manager(request.user):
+        raise PermissionDenied
+    project = get_object_or_404(Project, pk=pk)
+    project.is_active = not project.is_active
+    project.save(update_fields=['is_active'])
+    return redirect('trips:project_list')
+
+@login_required
+def project_edit(request, pk=None):
+    if not _is_manager(request.user):
+        raise PermissionDenied
+    project = get_object_or_404(Project, pk=pk) if pk else None
+    if request.method == 'POST':
+        form = ProjectForm(request.POST, instance=project)
+        if form.is_valid():
+            form.save()
+            return redirect('trips:project_list')
+    else:
+        form = ProjectForm(instance=project)
+    return render(request, 'trips/project_form.html', {'form': form, 'project': project})
+
+@login_required
+@require_POST
+def project_toggle(request, pk):
+    if not _is_manager(request.user):
+        raise PermissionDenied
+    project = get_object_or_404(Project, pk=pk)
+    project.is_active = not project.is_active
+    project.save(update_fields=['is_active'])
+    return redirect('trips:project_list')
+

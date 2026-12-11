@@ -9,6 +9,10 @@ urlpatterns = [
     path('trip/<int:trip_pk>/expense/add/', views.add_expense, name='add_expense'),
     path('trip/<int:trip_pk>/advance/add/', views.add_advance, name='add_advance'),
     path('trip/add/', views.add_trip, name='add_trip'),
+    path('projects/', views.project_list, name='project_list'),
+    path('projects/add/', views.project_edit, name='project_add'),
+    path('projects/<int:pk>/edit/', views.project_edit, name='project_edit'),
+    path('projects/<int:pk>/toggle/', views.project_toggle, name='project_toggle'),
     
     # Νέα URLs για Επεξεργασία & Διαγραφή Εξόδων
     path('expense/<int:pk>/edit/', views.expense_edit, name='expense_edit'),

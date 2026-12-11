@@ -1,0 +1,55 @@
+{% extends "trips/base.html" %}
+
+{% block title %}Έργα{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h2 class="mb-0">Έργα</h2>
+    <a href="{% url 'trips:project_add' %}" class="btn btn-primary">+ Νέο Έργο</a>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-body">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>Κωδικός</th>
+                    <th>Όνομα</th>
+                    <th>Grant Agreement</th>
+                    <th>Κατάσταση</th>
+                    <th class="text-end">Ενέργειες</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for project in projects %}
+                <tr>
+                    <td>{{ project.code }}</td>
+                    <td>{{ project.name }}</td>
+                    <td>{{ project.grant_agreement|default:"—" }}</td>
+                    <td>
+                        {% if project.is_active %}
+                            <span class="badge bg-success">Ενεργό</span>
+                        {% else %}
+                            <span class="badge bg-secondary">Ανενεργό</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end">
+                        <a href="{% url 'trips:project_edit' project.pk %}" class="btn btn-sm btn-outline-primary">✏️</a>
+                        <form method="post" action="{% url 'trips:project_toggle' project.pk %}" class="d-inline">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-sm btn-outline-secondary">
+                                {% if project.is_active %}Απενεργοποίηση{% else %}Ενεργοποίηση{% endif %}
+                            </button>
+                        </form>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="5" class="text-center text-muted">Δεν υπάρχουν έργα.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

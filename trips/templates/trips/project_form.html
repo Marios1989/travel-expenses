@@ -1,0 +1,17 @@
+{% extends "trips/base.html" %}
+
+{% block title %}{% if project %}Επεξεργασία Έργου{% else %}Νέο Έργο{% endif %}{% endblock %}
+
+{% block content %}
+<div class="mx-auto" style="max-width: 600px;">
+    <div class="card shadow-sm p-4">
+        <h3 class="mb-4">{% if project %}✏️ Επεξεργασία Έργου{% else %}➕ Νέο Έργο{% endif %}</h3>
+        <form method="post">
+            {% csrf_token %}
+            {{ form.as_p }}
+            <button type="submit" class="btn btn-success">Αποθήκευση</button>
+            <a href="{% url 'trips:project_list' %}" class="btn btn-secondary">Επιστροφή</a>
+        </form>
+    </div>
+</div>
+{% endblock %}

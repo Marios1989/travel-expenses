@@ -402,3 +402,55 @@ class LoginPageTestCase(TestCase):
         self.assertTemplateUsed(response, 'trips/base.html')
         self.assertContains(response, 'bootstrap')
         self.assertContains(response, 'name="viewport"')
+
+class ProjectManagementTestCase(BaseTripTestCase):
+    def test_traveler_cannot_open_project_pages(self):
+        self.client.login(username='traveler1', password='test-pass-123')
+        self.assertEqual(self.client.get(reverse('trips:project_list')).status_code, 403)
+        self.assertEqual(self.client.get(reverse('trips:project_add')).status_code, 403)
+        response = self.client.post(reverse('trips:project_toggle', args=[self.project.pk]))
+        self.assertEqual(response.status_code, 403)
+        self.project.refresh_from_db()
+        self.assertTrue(self.project.is_active)
+
+    def test_manager_can_create_project_with_grant_agreement(self):
+        self.client.login(username='manager1', password='test-pass-123')
+        self.client.post(reverse('trips:project_add'), {
+            'code': 'ALFIE', 'name': 'Πλήρες όνομα Alfie',
+            'grant_agreement': '123456', 'is_active': 'on',
+        })
+        project = Project.objects.get(code='ALFIE')
+        self.assertEqual(project.grant_agreement, '123456')
+        self.assertTrue(project.is_active)
+
+    def test_duplicate_code_is_rejected(self):
+        self.client.login(username='manager1', password='test-pass-123')
+        response = self.client.post(reverse('trips:project_add'), {
+            'code': 'PRJ01', 'name': 'Διπλότυπο', 'is_active': 'on',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Project.objects.filter(code='PRJ01').count(), 1)
+
+    def test_toggle_deactivates_and_keeps_project(self):
+        self.client.login(username='manager1', password='test-pass-123')
+        self.client.post(reverse('trips:project_toggle', args=[self.project.pk]))
+        self.project.refresh_from_db()
+        self.assertFalse(self.project.is_active)
+        self.assertTrue(Project.objects.filter(pk=self.project.pk).exists())
+
+    def test_inactive_project_hidden_for_new_trips_but_shown_on_old_trip(self):
+        self.project.is_active = False
+        self.project.save()
+        self.client.login(username='manager1', password='test-pass-123')
+        form = self.client.get(reverse('trips:add_trip')).context['form']
+        self.assertNotIn(self.project, form.fields['project'].queryset)
+        detail = self.client.get(reverse('trips:trip_detail', args=[self.trip.pk]))
+        self.assertContains(detail, self.project.name)
+
+    def test_projects_menu_link_only_for_managers(self):
+        link = reverse('trips:project_list')
+        self.client.login(username='traveler1', password='test-pass-123')
+        self.assertNotContains(self.client.get(reverse('trips:trip_list')), 'href="%s"' % link)
+        self.client.logout()
+        self.client.login(username='manager1', password='test-pass-123')
+        self.assertContains(self.client.get(reverse('trips:trip_list')), 'href="%s"' % link)        

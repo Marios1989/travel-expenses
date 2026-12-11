@@ -76,3 +76,20 @@ class TripForm(forms.ModelForm):
                 'Η ημερομηνία λήξης δεν μπορεί να είναι πριν από την έναρξη.'
             )
         return cleaned
+
+class ProjectForm(forms.ModelForm):
+    class Meta:
+        model = Project
+        fields = ['code', 'name', 'grant_agreement', 'is_active']
+        widgets = {
+            'code': forms.TextInput(attrs={'class': 'form-control'}),
+            'name': forms.TextInput(attrs={'class': 'form-control'}),
+            'grant_agreement': forms.TextInput(attrs={'class': 'form-control'}),
+            'is_active': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+        }
+        labels = {
+            'code': 'Κωδικός έργου',
+            'name': 'Πλήρες όνομα έργου',
+            'grant_agreement': 'Grant Agreement',
+            'is_active': 'Ενεργό',
+        }
