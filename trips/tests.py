@@ -5,8 +5,11 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
+import json 
+from trips.audit import log_action
+
 from trips.calculators import calculate_trip_totals
-from trips.models import AdvancePayment, Category,CompanySettings, Expense, Project, Trip
+from trips.models import AdvancePayment,AuditLog, Category,CompanySettings, Expense, Project, Trip
 
 User = get_user_model()
 
@@ -637,4 +640,131 @@ class CompanySettingsTestCase(BaseTripTestCase):
         self.assertNotContains(self.client.get(reverse('trips:trip_list')), link)
         self.client.logout()
         self.client.login(username='manager1', password='test-pass-123')
-        self.assertContains(self.client.get(reverse('trips:trip_list')), link)                               
+        self.assertContains(self.client.get(reverse('trips:trip_list')), link)   
+
+class AuditLogTestCase(BaseTripTestCase):
+    def last_log(self):
+        return AuditLog.objects.order_by('-id').first()
+
+    def changes(self, log):
+        return json.loads(log.changes)
+
+    def login_manager(self):
+        self.client.login(username='manager1', password='test-pass-123')
+
+    def test_log_action_stores_user_time_action_changes_and_comment(self):
+        log_action(self.manager, 'Δοκιμή', self.trip,
+                   {'title': {'before': 'α', 'after': 'β'}}, 'σχόλιο')
+        log = self.last_log()
+        self.assertEqual(log.user, self.manager)
+        self.assertIsNotNone(log.timestamp)
+        self.assertIn('Δοκιμή', log.action)
+        self.assertEqual(log.comment, 'σχόλιο')
+        self.assertEqual(self.changes(log)['title']['after'], 'β')
+
+    def test_log_without_user_is_allowed(self):
+        log_action(None, 'Χωρίς χρήστη')
+        self.assertIsNone(self.last_log().user)
+
+    def test_expense_approval_is_logged_with_before_and_after(self):
+        expense = self.make_expense()
+        self.login_manager()
+        self.client.post(reverse('trips:expense_approve', args=[expense.pk]))
+        log = self.last_log()
+        self.assertEqual(log.user, self.manager)
+        self.assertIn('Έγκριση εξόδου', log.action)
+        self.assertEqual(self.changes(log)['status'], {'before': 'PENDING', 'after': 'APPROVED'})
+
+    def test_expense_rejection_is_logged(self):
+        expense = self.make_expense(status='APPROVED')
+        self.login_manager()
+        self.client.post(reverse('trips:expense_reject', args=[expense.pk]))
+        log = self.last_log()
+        self.assertIn('Απόρριψη εξόδου', log.action)
+        self.assertEqual(self.changes(log)['status'], {'before': 'APPROVED', 'after': 'REJECTED'})
+
+    def test_denied_actions_leave_no_log(self):
+        expense = self.make_expense()
+        self.client.login(username='traveler1', password='test-pass-123')
+        self.client.post(reverse('trips:expense_approve', args=[expense.pk]))
+        self.client.post(reverse('trips:project_toggle', args=[self.project.pk]))
+        self.assertEqual(AuditLog.objects.count(), 0)
+
+    def test_advance_create_edit_delete_are_logged(self):
+        self.login_manager()
+        self.client.post(reverse('trips:add_advance', args=[self.trip.pk]),
+                         {'amount': '50.00', 'date': '2026-11-17', 'reference': 'REF1'})
+        advance = AdvancePayment.objects.get()
+        log = self.last_log()
+        self.assertIn('Προσθήκη προκαταβολής', log.action)
+        self.assertEqual(log.comment, 'Ταξίδι TRIP01')
+        self.assertEqual(self.changes(log)['amount'], {'before': None, 'after': '50'})
+
+        self.client.post(reverse('trips:advance_edit', args=[advance.pk]),
+                         {'amount': '60', 'date': '2026-11-17', 'reference': 'REF1'})
+        log = self.last_log()
+        self.assertIn('Αλλαγή προκαταβολής', log.action)
+        self.assertEqual(self.changes(log), {'amount': {'before': '50', 'after': '60'}})
+
+        self.client.post(reverse('trips:advance_delete', args=[advance.pk]))
+        log = self.last_log()
+        self.assertIn('Διαγραφή προκαταβολής', log.action)
+        self.assertEqual(self.changes(log)['amount'], {'before': '60', 'after': None})
+        self.assertFalse(AdvancePayment.objects.exists())
+
+    def test_advance_edit_without_real_change_is_not_logged(self):
+        self.login_manager()
+        advance = AdvancePayment.objects.create(
+            trip=self.trip, amount=Decimal('50.00'), date=date(2026, 11, 17), reference='R')
+        self.client.post(reverse('trips:advance_edit', args=[advance.pk]),
+                         {'amount': '50', 'date': '2026-11-17', 'reference': 'R'})
+        self.assertEqual(AuditLog.objects.count(), 0)
+
+    def test_trip_creation_is_logged(self):
+        self.client.login(username='traveler1', password='test-pass-123')
+        self.client.post(reverse('trips:add_trip'), {
+            'title': 'Για ιστορικό', 'project': self.project.pk,
+            'start_date': '2026-12-01', 'end_date': '2026-12-05',
+        })
+        log = self.last_log()
+        self.assertEqual(log.user, self.traveler)
+        self.assertIn('Δημιουργία ταξιδιού', log.action)
+        self.assertEqual(self.changes(log)['code']['after'], 'TRV-2026-0001')
+
+    def test_project_deactivation_via_toggle_and_via_form_is_logged(self):
+        self.login_manager()
+        self.client.post(reverse('trips:project_toggle', args=[self.project.pk]))
+        log = self.last_log()
+        self.assertIn('Απενεργοποίηση έργου', log.action)
+        self.assertEqual(self.changes(log)['is_active'], {'before': True, 'after': False})
+
+        self.client.post(reverse('trips:project_toggle', args=[self.project.pk]))
+        self.assertIn('Ενεργοποίηση έργου', self.last_log().action)
+
+        # από τη φόρμα επεξεργασίας (χωρίς το checkbox "Ενεργό")
+        self.client.post(reverse('trips:project_edit', args=[self.project.pk]),
+                         {'code': 'PRJ01', 'name': self.project.name})
+        log = self.last_log()
+        self.assertIn('Απενεργοποίηση έργου', log.action)
+        self.assertEqual(self.changes(log)['is_active']['after'], False)
+
+    def test_project_creation_is_logged_and_failed_form_is_not(self):
+        self.login_manager()
+        self.client.post(reverse('trips:project_add'),
+                         {'code': 'PRJ01', 'name': 'Διπλότυπο', 'is_active': 'on'})
+        self.assertEqual(AuditLog.objects.count(), 0)
+        self.client.post(reverse('trips:project_add'),
+                         {'code': 'ALFIE', 'name': 'Alfie', 'grant_agreement': '99', 'is_active': 'on'})
+        log = self.last_log()
+        self.assertIn('Δημιουργία έργου', log.action)
+        self.assertEqual(self.changes(log)['grant_agreement']['after'], '99')
+
+    def test_category_and_user_deactivation_are_logged(self):
+        self.login_manager()
+        self.client.post(reverse('trips:category_toggle', args=[self.category.pk]))
+        self.assertIn('Απενεργοποίηση κατηγορίας', self.last_log().action)
+        self.client.post(reverse('trips:user_toggle', args=[self.other_traveler.pk]))
+        log = self.last_log()
+        self.assertIn('Απενεργοποίηση χρήστη', log.action)
+        self.assertEqual(log.user, self.manager)
+        self.assertEqual(self.changes(log)['is_active'], {'before': True, 'after': False})                                    

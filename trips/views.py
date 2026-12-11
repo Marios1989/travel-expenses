@@ -8,6 +8,10 @@ from django.urls import reverse
 from django.contrib import messages
 from .models import Trip, Expense, AdvancePayment, Project,Category, User, CompanySettings
 from .forms import ExpenseForm, AdvancePaymentForm, TripForm, ProjectForm,CategoryForm, CompanyForm
+from .audit import (
+    log_action, snapshot, diff,
+    EXPENSE_STATUS_FIELDS, ADVANCE_FIELDS, PROJECT_FIELDS, CATEGORY_FIELDS, TRIP_FIELDS,
+)
 
 
 def _is_manager(user):
@@ -82,6 +86,8 @@ def add_advance(request, trip_pk):
             advance = form.save(commit=False)
             advance.trip = trip
             advance.save()
+            log_action(request.user, 'Προσθήκη προκαταβολής', advance,
+                       diff({}, snapshot(advance, ADVANCE_FIELDS)), f'Ταξίδι {trip.code}')
             return redirect('trips:trip_detail', pk=trip.pk)
     else:
         form = AdvancePaymentForm()
@@ -131,10 +137,15 @@ def advance_edit(request, pk):
 
     advance = get_object_or_404(AdvancePayment, pk=pk)
     trip_pk = advance.trip.pk
+    before = snapshot(advance, ADVANCE_FIELDS)  # πριν δημιουργηθεί η φόρμα
     if request.method == 'POST':
         form = AdvancePaymentForm(request.POST, instance=advance)
         if form.is_valid():
             form.save()
+            changes = diff(before, snapshot(advance, ADVANCE_FIELDS))
+            if changes:
+                log_action(request.user, 'Αλλαγή προκαταβολής', advance, changes,
+                           f'Ταξίδι {advance.trip.code}')
             return redirect('trips:trip_detail', pk=trip_pk)
     else:
         form = AdvancePaymentForm(instance=advance)
@@ -150,9 +161,13 @@ def advance_delete(request, pk):
     advance = get_object_or_404(AdvancePayment, pk=pk)
     trip_pk = advance.trip.pk
     if request.method == 'POST':
+        # Πριν τη διαγραφή, γιατί μετά χάνεται το id του αντικειμένου
+        log_action(request.user, 'Διαγραφή προκαταβολής', advance,
+                   diff(snapshot(advance, ADVANCE_FIELDS), {}), f'Ταξίδι {advance.trip.code}')
         advance.delete()
         return redirect('trips:trip_detail', pk=trip_pk)
     return render(request, 'trips/advance_confirm_delete.html', {'advance': advance})
+
 
 
 @login_required
@@ -162,9 +177,12 @@ def expense_approve(request, pk):
         raise PermissionDenied
 
     expense = get_object_or_404(Expense, pk=pk)
+    before = snapshot(expense, EXPENSE_STATUS_FIELDS)
     expense.status = 'APPROVED'
     expense.is_approved = True
     expense.save()
+    log_action(request.user, 'Έγκριση εξόδου', expense,
+               diff(before, snapshot(expense, EXPENSE_STATUS_FIELDS)))
     return redirect('trips:trip_detail', pk=expense.trip.pk)
 
 
@@ -175,10 +193,14 @@ def expense_reject(request, pk):
         raise PermissionDenied
 
     expense = get_object_or_404(Expense, pk=pk)
+    before = snapshot(expense, EXPENSE_STATUS_FIELDS)
     expense.status = 'REJECTED'
     expense.is_approved = False
     expense.save()
+    log_action(request.user, 'Απόρριψη εξόδου', expense,
+               diff(before, snapshot(expense, EXPENSE_STATUS_FIELDS)))
     return redirect('trips:trip_detail', pk=expense.trip.pk)
+
 
 
 @login_required
@@ -191,6 +213,8 @@ def add_trip(request):
             if not is_manager or not trip.traveler_id:
                 trip.traveler = request.user
             trip.save()
+            log_action(request.user, 'Δημιουργία ταξιδιού', trip,
+                       diff({}, snapshot(trip, TRIP_FIELDS)))
             return redirect('trips:trip_detail', pk=trip.pk)
     else:
         form = TripForm(can_choose_traveler=is_manager)
@@ -210,55 +234,20 @@ def project_edit(request, pk=None):
     if not _is_manager(request.user):
         raise PermissionDenied
     project = get_object_or_404(Project, pk=pk) if pk else None
+    before = snapshot(project, PROJECT_FIELDS) if project else {}
     if request.method == 'POST':
         form = ProjectForm(request.POST, instance=project)
         if form.is_valid():
-            form.save()
-            return redirect('trips:project_list')
-    else:
-        form = ProjectForm(instance=project)
-    return render(request, 'trips/project_form.html', {'form': form, 'project': project})
-
-
-@login_required
-def project_list(request):
-    if not _is_manager(request.user):
-        raise PermissionDenied
-    projects = Project.objects.order_by('-is_active', 'code')
-    return render(request, 'trips/project_list.html', {'projects': projects})
-
-
-@login_required
-def project_edit(request, pk=None):
-    if not _is_manager(request.user):
-        raise PermissionDenied
-    project = get_object_or_404(Project, pk=pk) if pk else None
-    if request.method == 'POST':
-        form = ProjectForm(request.POST, instance=project)
-        if form.is_valid():
-            form.save()
-            return redirect('trips:project_list')
-    else:
-        form = ProjectForm(instance=project)
-    return render(request, 'trips/project_form.html', {'form': form, 'project': project})
-
-@login_required
-def project_list(request):
-    if not _is_manager(request.user):
-        raise PermissionDenied
-    projects = Project.objects.order_by('-is_active', 'code')
-    return render(request, 'trips/project_list.html', {'projects': projects})
-
-
-@login_required
-def project_edit(request, pk=None):
-    if not _is_manager(request.user):
-        raise PermissionDenied
-    project = get_object_or_404(Project, pk=pk) if pk else None
-    if request.method == 'POST':
-        form = ProjectForm(request.POST, instance=project)
-        if form.is_valid():
-            form.save()
+            project = form.save()
+            changes = diff(before, snapshot(project, PROJECT_FIELDS))
+            if not before:
+                action = 'Δημιουργία έργου'
+            elif 'is_active' in changes:
+                action = 'Ενεργοποίηση έργου' if project.is_active else 'Απενεργοποίηση έργου'
+            else:
+                action = 'Αλλαγή έργου'
+            if changes:
+                log_action(request.user, action, project, changes)
             return redirect('trips:project_list')
     else:
         form = ProjectForm(instance=project)
@@ -271,33 +260,14 @@ def project_toggle(request, pk):
     if not _is_manager(request.user):
         raise PermissionDenied
     project = get_object_or_404(Project, pk=pk)
+    before = snapshot(project, ['is_active'])
     project.is_active = not project.is_active
     project.save(update_fields=['is_active'])
+    log_action(request.user,
+               'Ενεργοποίηση έργου' if project.is_active else 'Απενεργοποίηση έργου',
+               project, diff(before, snapshot(project, ['is_active'])))
     return redirect('trips:project_list')
 
-@login_required
-def project_edit(request, pk=None):
-    if not _is_manager(request.user):
-        raise PermissionDenied
-    project = get_object_or_404(Project, pk=pk) if pk else None
-    if request.method == 'POST':
-        form = ProjectForm(request.POST, instance=project)
-        if form.is_valid():
-            form.save()
-            return redirect('trips:project_list')
-    else:
-        form = ProjectForm(instance=project)
-    return render(request, 'trips/project_form.html', {'form': form, 'project': project})
-
-@login_required
-@require_POST
-def project_toggle(request, pk):
-    if not _is_manager(request.user):
-        raise PermissionDenied
-    project = get_object_or_404(Project, pk=pk)
-    project.is_active = not project.is_active
-    project.save(update_fields=['is_active'])
-    return redirect('trips:project_list')
 
 @login_required
 def category_list(request):
@@ -312,10 +282,20 @@ def category_edit(request, pk=None):
     if not _is_manager(request.user):
         raise PermissionDenied
     category = get_object_or_404(Category, pk=pk) if pk else None
+    before = snapshot(category, CATEGORY_FIELDS) if category else {}
     if request.method == 'POST':
         form = CategoryForm(request.POST, instance=category)
         if form.is_valid():
-            form.save()
+            category = form.save()
+            changes = diff(before, snapshot(category, CATEGORY_FIELDS))
+            if not before:
+                action = 'Δημιουργία κατηγορίας'
+            elif 'is_active' in changes:
+                action = 'Ενεργοποίηση κατηγορίας' if category.is_active else 'Απενεργοποίηση κατηγορίας'
+            else:
+                action = 'Αλλαγή κατηγορίας'
+            if changes:
+                log_action(request.user, action, category, changes)
             return redirect('trips:category_list')
     else:
         form = CategoryForm(instance=category)
@@ -328,33 +308,14 @@ def category_toggle(request, pk):
     if not _is_manager(request.user):
         raise PermissionDenied
     category = get_object_or_404(Category, pk=pk)
+    before = snapshot(category, ['is_active'])
     category.is_active = not category.is_active
     category.save(update_fields=['is_active'])
+    log_action(request.user,
+               'Ενεργοποίηση κατηγορίας' if category.is_active else 'Απενεργοποίηση κατηγορίας',
+               category, diff(before, snapshot(category, ['is_active'])))
     return redirect('trips:category_list')
 
-@login_required
-def category_edit(request, pk=None):
-    if not _is_manager(request.user):
-        raise PermissionDenied
-    category = get_object_or_404(Category, pk=pk) if pk else None
-    if request.method == 'POST':
-        form = CategoryForm(request.POST, instance=category)
-        if form.is_valid():
-            form.save()
-            return redirect('trips:category_list')
-    else:
-        form = CategoryForm(instance=category)
-    return render(request, 'trips/category_form.html', {'form': form, 'category': category})
-
-@login_required
-@require_POST
-def category_toggle(request, pk):
-    if not _is_manager(request.user):
-        raise PermissionDenied
-    category = get_object_or_404(Category, pk=pk)
-    category.is_active = not category.is_active
-    category.save(update_fields=['is_active'])
-    return redirect('trips:category_list')
 
 @login_required
 def user_list(request):
@@ -374,9 +335,14 @@ def user_toggle(request, pk):
         raise PermissionDenied  # δεν απενεργοποιείς τον εαυτό σου
     if target.is_superuser and not request.user.is_superuser:
         raise PermissionDenied
+    before = snapshot(target, ['is_active'])
     target.is_active = not target.is_active
     target.save(update_fields=['is_active'])
+    log_action(request.user,
+               'Ενεργοποίηση χρήστη' if target.is_active else 'Απενεργοποίηση χρήστη',
+               target, diff(before, snapshot(target, ['is_active'])))
     return redirect('trips:user_list')
+
 
 @login_required
 def company_edit(request):
