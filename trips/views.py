@@ -5,8 +5,9 @@ from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from .calculators import calculate_trip_totals
 from django.urls import reverse
-from .models import Trip, Expense, AdvancePayment, Project,Category, User
-from .forms import ExpenseForm, AdvancePaymentForm, TripForm, ProjectForm,CategoryForm
+from django.contrib import messages
+from .models import Trip, Expense, AdvancePayment, Project,Category, User, CompanySettings
+from .forms import ExpenseForm, AdvancePaymentForm, TripForm, ProjectForm,CategoryForm, CompanyForm
 
 
 def _is_manager(user):
@@ -376,3 +377,18 @@ def user_toggle(request, pk):
     target.is_active = not target.is_active
     target.save(update_fields=['is_active'])
     return redirect('trips:user_list')
+
+@login_required
+def company_edit(request):
+    if not _is_manager(request.user):
+        raise PermissionDenied
+    company = CompanySettings.get_solo()
+    if request.method == 'POST':
+        form = CompanyForm(request.POST, instance=company)
+        if form.is_valid():
+            form.save()
+            messages.success(request, 'Τα στοιχεία της εταιρείας αποθηκεύτηκαν.')
+            return redirect('trips:company_edit')
+    else:
+        form = CompanyForm(instance=company)
+    return render(request, 'trips/company_form.html', {'form': form})

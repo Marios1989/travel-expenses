@@ -14,7 +14,8 @@
             {% if user.is_superuser or user.role == 'manager' %}
             <a class="nav-link ms-3" href="{% url 'trips:project_list' %}">Έργα</a>
             <a class="nav-link ms-2" href="{% url 'trips:category_list' %}">Κατηγορίες</a>
-            <a class="nav-link me-auto ms-2" href="{% url 'trips:user_list' %}">Χρήστες</a>
+            <a class="nav-link ms-2" href="{% url 'trips:user_list' %}">Χρήστες</a>
+            <a class="nav-link me-auto ms-2" href="{% url 'trips:company_edit' %}">Εταιρεία</a>
             {% endif %}
             <form method="post" action="{% url 'logout' %}" class="d-flex align-items-center mb-0">
                 {% csrf_token %}
@@ -26,6 +27,9 @@
     </nav>
 
     <div class="container mb-5">
+        {% for message in messages %}
+        <div class="alert alert-success">{{ message }}</div>
+        {% endfor %}
         {% block content %}{% endblock %}
     </div>
 </body>

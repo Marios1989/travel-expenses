@@ -166,3 +166,26 @@ class Settlement(models.Model):
 
     def __str__(self):
         return f"Settlement for {self.trip} - Balance: {self.calculated_balance}"
+
+class CompanySettings(models.Model):
+    """Στοιχεία εταιρείας (μία μόνο εγγραφή), για το PDF αργότερα."""
+    name = models.CharField('Επωνυμία', max_length=255, default='Catalink Ltd')
+    vat_number = models.CharField('ΑΦΜ', max_length=20, blank=True)
+
+    class Meta:
+        verbose_name = 'Στοιχεία εταιρείας'
+        verbose_name_plural = 'Στοιχεία εταιρείας'
+
+    def save(self, *args, **kwargs):
+        # Πάντα η ίδια εγγραφή: δεν γίνεται να υπάρξει δεύτερη
+        self.pk = 1
+        kwargs['force_insert'] = False
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def get_solo(cls):
+        obj, _ = cls.objects.get_or_create(pk=1, defaults={'name': 'Catalink Ltd'})
+        return obj
+
+    def __str__(self):
+        return self.name    

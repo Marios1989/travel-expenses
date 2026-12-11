@@ -1,6 +1,6 @@
 from django import forms
 from django.db.models import Q
-from .models import Trip, Expense, AdvancePayment, Project,Category,User
+from .models import Trip, Expense, AdvancePayment, Project,Category,User, CompanySettings
 
 class ExpenseForm(forms.ModelForm):
     class Meta:
@@ -113,4 +113,20 @@ class CategoryForm(forms.ModelForm):
         labels = {
             'name': 'Όνομα κατηγορίας',
             'is_active': 'Ενεργή',
-        }        
+        }  
+
+class CompanyForm(forms.ModelForm):
+    class Meta:
+        model = CompanySettings
+        fields = ['name', 'vat_number']
+        widgets = {
+            'name': forms.TextInput(attrs={'class': 'form-control'}),
+            'vat_number': forms.TextInput(attrs={'class': 'form-control'}),
+        }
+        labels = {
+            'name': 'Επωνυμία',
+            'vat_number': 'ΑΦΜ',
+        }
+
+    def clean_vat_number(self):
+        return self.cleaned_data['vat_number'].strip()              

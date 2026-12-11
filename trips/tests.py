@@ -6,7 +6,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from trips.calculators import calculate_trip_totals
-from trips.models import AdvancePayment, Category, Expense, Project, Trip
+from trips.models import AdvancePayment, Category,CompanySettings, Expense, Project, Trip
 
 User = get_user_model()
 
@@ -576,4 +576,65 @@ class UserManagementTestCase(BaseTripTestCase):
         self.assertNotContains(self.client.get(reverse('trips:trip_list')), link)
         self.client.logout()
         self.client.login(username='manager1', password='test-pass-123')
-        self.assertContains(self.client.get(reverse('trips:trip_list')), link)                        
+        self.assertContains(self.client.get(reverse('trips:trip_list')), link)
+
+class CompanySettingsTestCase(BaseTripTestCase):
+    def test_default_record_is_catalink(self):
+        company = CompanySettings.get_solo()
+        self.assertEqual(company.name, 'Catalink Ltd')
+        self.assertEqual(company.vat_number, '')
+        CompanySettings.get_solo()
+        self.assertEqual(CompanySettings.objects.count(), 1)
+
+    def test_only_one_record_can_exist(self):
+        CompanySettings.objects.create(name='Πρώτη')
+        CompanySettings.objects.create(name='Δεύτερη')
+        self.assertEqual(CompanySettings.objects.count(), 1)
+        self.assertEqual(CompanySettings.objects.get().name, 'Δεύτερη')
+
+    def test_traveler_cannot_open_or_edit_company(self):
+        self.client.login(username='traveler1', password='test-pass-123')
+        url = reverse('trips:company_edit')
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(
+            self.client.post(url, {'name': 'Χακαρισμένο', 'vat_number': '1'}).status_code, 403
+        )
+        self.assertEqual(CompanySettings.get_solo().name, 'Catalink Ltd')
+
+    def test_manager_can_edit_company(self):
+        self.client.login(username='manager1', password='test-pass-123')
+        response = self.client.post(
+            reverse('trips:company_edit'),
+            {'name': 'Catalink Ltd', 'vat_number': ' 123456789 '},
+            follow=True,
+        )
+        self.assertContains(response, 'αποθηκεύτηκαν')
+        company = CompanySettings.get_solo()
+        self.assertEqual(company.vat_number, '123456789')
+        self.assertEqual(CompanySettings.objects.count(), 1)
+
+    def test_vat_number_can_stay_empty(self):
+        self.client.login(username='manager1', password='test-pass-123')
+        response = self.client.post(
+            reverse('trips:company_edit'), {'name': 'Catalink Ltd', 'vat_number': ''}
+        )
+        self.assertEqual(response.status_code, 302)
+
+    def test_admin_cannot_add_second_or_delete(self):
+        User.objects.create_superuser('boss', password='test-pass-123')
+        self.client.login(username='boss', password='test-pass-123')
+        company = CompanySettings.get_solo()
+        add = self.client.get(reverse('admin:trips_companysettings_add'))
+        self.assertEqual(add.status_code, 403)
+        delete = self.client.get(
+            reverse('admin:trips_companysettings_delete', args=[company.pk])
+        )
+        self.assertEqual(delete.status_code, 403)
+
+    def test_company_menu_link_only_for_managers(self):
+        link = 'href="%s"' % reverse('trips:company_edit')
+        self.client.login(username='traveler1', password='test-pass-123')
+        self.assertNotContains(self.client.get(reverse('trips:trip_list')), link)
+        self.client.logout()
+        self.client.login(username='manager1', password='test-pass-123')
+        self.assertContains(self.client.get(reverse('trips:trip_list')), link)                               

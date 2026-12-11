@@ -19,6 +19,7 @@ urlpatterns = [
     path('categories/<int:pk>/toggle/', views.category_toggle, name='category_toggle'),
     path('users/', views.user_list, name='user_list'),
     path('users/<int:pk>/toggle/', views.user_toggle, name='user_toggle'),
+    path('company/', views.company_edit, name='company_edit'),
     
     # Νέα URLs για Επεξεργασία & Διαγραφή Εξόδων
     path('expense/<int:pk>/edit/', views.expense_edit, name='expense_edit'),
