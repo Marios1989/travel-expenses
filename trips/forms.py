@@ -1,6 +1,7 @@
 from django import forms
 from django.db.models import Q
 from .models import Trip, Expense, AdvancePayment, Project,Category,User, CompanySettings
+from decimal import Decimal
 
 class ExpenseForm(forms.ModelForm):
     class Meta:
@@ -32,8 +33,9 @@ class ExpenseForm(forms.ModelForm):
         help_texts = {
             'exchange_rate': 'Πόσες μονάδες ξένου νομίσματος αντιστοιχούν σε 1 EUR (για EUR βάλε 1).',
         }
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, is_manager=True, **kwargs):
         super().__init__(*args, **kwargs)
+        self.is_manager = is_manager
         # Μόνο ενεργές κατηγορίες. Σε υπάρχον έξοδο κρατιέται και η δική του,
         # ακόμα κι αν έχει απενεργοποιηθεί αργότερα.
         self.fields['category'].queryset = Category.objects.filter(
@@ -45,6 +47,29 @@ class ExpenseForm(forms.ModelForm):
             self.fields['date'].widget.attrs['max'] = trip.end_date.isoformat()
             if self.initial.get('date') is None:
                 self.initial['date'] = trip.start_date
+        if not is_manager:
+            # Τα ποσά πληρωμής τα ορίζει ο manager. Ο ταξιδιώτης δεν τα βλέπει.
+            del self.fields['corporate_paid']
+            del self.fields['traveler_paid']
+
+    def clean(self):
+        cleaned = super().clean()
+        if not self.is_manager:
+            amount = cleaned.get('amount_in_currency')
+            currency = cleaned.get('currency')
+            rate = cleaned.get('exchange_rate')
+            if amount is not None and currency and rate is not None:
+                total = Expense(
+                    amount_in_currency=amount, currency=currency, exchange_rate=rate
+                ).calculate_total()
+                corporate = self.instance.corporate_paid or Decimal('0.00')
+                if total < corporate:
+                    raise forms.ValidationError(
+                        f'Το ποσό δεν μπορεί να είναι μικρότερο από όσο έχει '
+                        f'πληρώσει η εταιρεία ({corporate:.2f} €).'
+                    )
+                self.instance.traveler_paid = total - corporate
+        return cleaned
 
 
 class AdvancePaymentForm(forms.ModelForm):

@@ -36,7 +36,9 @@
         <!-- Κουμπιά Ενεργειών -->
         <div class="mb-4">
             <a href="{% url 'trips:add_expense' trip.pk %}" class="btn btn-success">+ Προσθήκη Εξόδου</a>
+            {% if is_manager %}
             <a href="{% url 'trips:add_advance' trip.pk %}" class="btn btn-warning text-dark">+ Προσθήκη Προκαταβολής</a>
+            {% endif %}
         </div>
 
         <!-- Λίστα Εξόδων Ταξιδιού -->
@@ -73,7 +75,7 @@
                         {% endif %}
                     </td>
                             <td class="text-end">
-                                {% if is_manager %}
+                                {% if can_approve %}
 <form method="post" action="{% url 'trips:expense_approve' expense.pk %}" class="d-inline">
   {% csrf_token %}
   <button type="submit" class="btn btn-sm btn-success" title="Έγκριση">✓</button>
@@ -83,8 +85,10 @@
   <button type="submit" class="btn btn-sm btn-danger" title="Απόρριψη">✕</button>
 </form>
 {% endif %}
+            {% if is_manager or expense.status == 'PENDING' %}
             <a href="{% url 'trips:expense_edit' expense.pk %}" class="btn btn-sm btn-outline-primary">✏️</a>
             <a href="{% url 'trips:expense_delete' expense.pk %}" class="btn btn-sm btn-outline-danger">🗑️</a>
+            {% endif %}
         </td>
                         </tr>
                         {% empty %}
@@ -119,8 +123,10 @@
                             <td>{{ advance.amount }} €</td>
                             <td>{{ advance.reference }}</td>
                             <td class="text-end">
+            {% if is_manager %}
             <a href="{% url 'trips:advance_edit' advance.pk %}" class="btn btn-sm btn-outline-primary">✏️</a>
             <a href="{% url 'trips:advance_delete' advance.pk %}" class="btn btn-sm btn-outline-danger">🗑️</a>
+            {% endif %}
         </td>
                         </tr>
                         {% empty %}

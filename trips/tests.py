@@ -331,7 +331,7 @@ class ExpensePaymentSplitTestCase(BaseTripTestCase):
         }
 
     def post(self, data):
-        self.client.login(username='traveler1', password='test-pass-123')
+        self.client.login(username='manager1', password='test-pass-123')
         return self.client.post(
             reverse('trips:add_expense', args=[self.trip.pk]), data
         )
@@ -767,4 +767,217 @@ class AuditLogTestCase(BaseTripTestCase):
         log = self.last_log()
         self.assertIn('Απενεργοποίηση χρήστη', log.action)
         self.assertEqual(log.user, self.manager)
-        self.assertEqual(self.changes(log)['is_active'], {'before': True, 'after': False})                                    
+        self.assertEqual(self.changes(log)['is_active'], {'before': True, 'after': False})  
+
+class PermissionRulesTestCase(BaseTripTestCase):
+    def login(self, username):
+        self.client.login(username=username, password='test-pass-123')
+
+    def own_trip_expense(self):
+        """Έξοδο σε ταξίδι όπου ο ίδιος ο manager είναι ο ταξιδιώτης."""
+        trip = Trip.objects.create(
+            title='Ταξίδι manager', project=self.project, traveler=self.manager,
+            start_date=date(2026, 11, 18), end_date=date(2026, 11, 22),
+        )
+        return Expense.objects.create(
+            trip=trip, category=self.category, date=date(2026, 11, 19),
+            amount_in_currency=Decimal('10.00'), traveler_paid=Decimal('10.00'),
+        )
+
+    def payload(self, **overrides):
+        data = {
+            'category': self.category.pk, 'date': '2026-11-19',
+            'amount_in_currency': '100', 'currency': 'EUR',
+            'exchange_rate': '1.000000', 'description': 'Δοκιμή',
+        }
+        data.update(overrides)
+        return data
+
+    # --- 1. Ο manager δεν εγκρίνει στο δικό του ταξίδι ---
+    def test_manager_cannot_approve_or_reject_expense_on_own_trip(self):
+        expense = self.own_trip_expense()
+        self.login('manager1')
+        approve = self.client.post(reverse('trips:expense_approve', args=[expense.pk]))
+        reject = self.client.post(reverse('trips:expense_reject', args=[expense.pk]))
+        self.assertEqual(approve.status_code, 403)
+        self.assertEqual(reject.status_code, 403)
+        expense.refresh_from_db()
+        self.assertEqual(expense.status, 'PENDING')
+        self.assertEqual(AuditLog.objects.count(), 0)
+
+    def test_approve_buttons_hidden_on_own_trip_but_shown_on_others(self):
+        own = self.own_trip_expense()
+        other = self.make_expense()
+        self.login('manager1')
+        own_page = self.client.get(reverse('trips:trip_detail', args=[own.trip.pk]))
+        self.assertNotContains(own_page, reverse('trips:expense_approve', args=[own.pk]))
+        other_page = self.client.get(reverse('trips:trip_detail', args=[self.trip.pk]))
+        self.assertContains(other_page, reverse('trips:expense_approve', args=[other.pk]))
+
+    # --- 2. Κλείδωμα εγκεκριμένων/απορριφθέντων για τον ταξιδιώτη ---
+    def test_traveler_cannot_edit_or_delete_approved_or_rejected_expense(self):
+        self.login('traveler1')
+        for status in ('APPROVED', 'REJECTED'):
+            expense = self.make_expense(status=status)
+            edit = reverse('trips:expense_edit', args=[expense.pk])
+            delete = reverse('trips:expense_delete', args=[expense.pk])
+            self.assertEqual(self.client.get(edit).status_code, 403)
+            self.assertEqual(
+                self.client.post(edit, self.payload(amount_in_currency='999')).status_code, 403
+            )
+            self.assertEqual(self.client.get(delete).status_code, 403)
+            self.assertEqual(self.client.post(delete).status_code, 403)
+            expense.refresh_from_db()
+            self.assertEqual(expense.amount_in_currency, Decimal('100.00'))
+
+    def test_traveler_can_edit_and_delete_pending_expense(self):
+        expense = self.make_expense()
+        self.login('traveler1')
+        response = self.client.post(
+            reverse('trips:expense_edit', args=[expense.pk]),
+            self.payload(amount_in_currency='80'),
+        )
+        self.assertEqual(response.status_code, 302)
+        expense.refresh_from_db()
+        self.assertEqual(expense.amount_in_currency, Decimal('80.00'))
+        self.client.post(reverse('trips:expense_delete', args=[expense.pk]))
+        self.assertFalse(Expense.objects.filter(pk=expense.pk).exists())
+
+    def test_manager_can_still_open_edit_form_of_approved_expense(self):
+        expense = self.make_expense(status='APPROVED')
+        self.login('manager1')
+        response = self.client.get(reverse('trips:expense_edit', args=[expense.pk]))
+        self.assertEqual(response.status_code, 200)
+
+    def test_edit_delete_buttons_hidden_for_traveler_on_locked_expense(self):
+        locked = self.make_expense(status='APPROVED')
+        pending = self.make_expense()
+        self.login('traveler1')
+        page = self.client.get(reverse('trips:trip_detail', args=[self.trip.pk]))
+        self.assertNotContains(page, reverse('trips:expense_edit', args=[locked.pk]))
+        self.assertNotContains(page, reverse('trips:expense_delete', args=[locked.pk]))
+        self.assertContains(page, reverse('trips:expense_edit', args=[pending.pk]))
+        self.assertContains(page, reverse('trips:expense_delete', args=[pending.pk]))
+
+    # --- 3. «Πληρώθηκε από εταιρεία» μόνο για manager ---
+    def test_payment_fields_only_visible_to_manager(self):
+        url = reverse('trips:add_expense', args=[self.trip.pk])
+        self.login('traveler1')
+        fields = self.client.get(url).context['form'].fields
+        self.assertNotIn('corporate_paid', fields)
+        self.assertNotIn('traveler_paid', fields)
+        self.client.logout()
+        self.login('manager1')
+        fields = self.client.get(url).context['form'].fields
+        self.assertIn('corporate_paid', fields)
+        self.assertIn('traveler_paid', fields)
+
+    def test_traveler_paid_equals_eur_total_and_tampering_is_ignored(self):
+        self.login('traveler1')
+        self.client.post(
+            reverse('trips:add_expense', args=[self.trip.pk]),
+            self.payload(corporate_paid='999', traveler_paid='1'),
+        )
+        expense = self.trip.expenses.get()
+        self.assertEqual(expense.corporate_paid, Decimal('0.00'))
+        self.assertEqual(expense.traveler_paid, Decimal('100.00'))
+
+    def test_traveler_paid_uses_converted_amount_for_foreign_currency(self):
+        self.login('traveler1')
+        self.client.post(
+            reverse('trips:add_expense', args=[self.trip.pk]),
+            self.payload(amount_in_currency='110', currency='USD', exchange_rate='1.100000'),
+        )
+        self.assertEqual(self.trip.expenses.get().traveler_paid, Decimal('100.00'))
+
+    def test_traveler_edit_keeps_corporate_amount_set_by_manager(self):
+        expense = Expense.objects.create(
+            trip=self.trip, category=self.category, date=date(2026, 11, 19),
+            amount_in_currency=Decimal('100.00'),
+            corporate_paid=Decimal('60.00'), traveler_paid=Decimal('40.00'),
+        )
+        self.login('traveler1')
+        self.client.post(
+            reverse('trips:expense_edit', args=[expense.pk]),
+            self.payload(amount_in_currency='120'),
+        )
+        expense.refresh_from_db()
+        self.assertEqual(expense.corporate_paid, Decimal('60.00'))
+        self.assertEqual(expense.traveler_paid, Decimal('60.00'))
+
+    def test_traveler_cannot_lower_amount_below_corporate_payment(self):
+        expense = Expense.objects.create(
+            trip=self.trip, category=self.category, date=date(2026, 11, 19),
+            amount_in_currency=Decimal('100.00'),
+            corporate_paid=Decimal('60.00'), traveler_paid=Decimal('40.00'),
+        )
+        self.login('traveler1')
+        response = self.client.post(
+            reverse('trips:expense_edit', args=[expense.pk]),
+            self.payload(amount_in_currency='50'),
+        )
+        self.assertEqual(response.status_code, 200)
+        expense.refresh_from_db()
+        self.assertEqual(expense.amount_in_currency, Decimal('100.00'))
+
+    def test_manager_sets_corporate_and_traveler_amounts(self):
+        self.login('manager1')
+        self.client.post(
+            reverse('trips:add_expense', args=[self.trip.pk]),
+            self.payload(amount_in_currency='170', corporate_paid='100', traveler_paid='70'),
+        )
+        expense = self.trip.expenses.get()
+        self.assertEqual(expense.corporate_paid, Decimal('100.00'))
+        self.assertEqual(expense.traveler_paid, Decimal('70.00'))
+
+    # --- 4. Προκαταβολές ---
+    def test_advance_controls_hidden_and_blocked_for_traveler(self):
+        advance = AdvancePayment.objects.create(
+            trip=self.trip, amount=Decimal('50.00'), date=date(2026, 11, 17)
+        )
+        urls = [
+            reverse('trips:add_advance', args=[self.trip.pk]),
+            reverse('trips:advance_edit', args=[advance.pk]),
+            reverse('trips:advance_delete', args=[advance.pk]),
+        ]
+        detail = reverse('trips:trip_detail', args=[self.trip.pk])
+        self.login('traveler1')
+        page = self.client.get(detail)
+        for url in urls:
+            self.assertNotContains(page, url)
+            self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.logout()
+        self.login('manager1')
+        page = self.client.get(detail)
+        for url in urls:
+            self.assertContains(page, url)
+
+    # --- Ιστορικό εξόδων ---
+    def test_expense_create_edit_delete_are_logged(self):
+        self.login('traveler1')
+        self.client.post(
+            reverse('trips:add_expense', args=[self.trip.pk]),
+            self.payload(amount_in_currency='50'),
+        )
+        expense = Expense.objects.get()
+        log = AuditLog.objects.order_by('-id').first()
+        self.assertIn('Δημιουργία εξόδου', log.action)
+        self.assertEqual(log.user, self.traveler)
+        self.assertEqual(log.comment, 'Ταξίδι TRIP01')
+        self.assertEqual(json.loads(log.changes)['amount_in_currency']['after'], '50')
+
+        self.client.post(
+            reverse('trips:expense_edit', args=[expense.pk]),
+            self.payload(amount_in_currency='60'),
+        )
+        log = AuditLog.objects.order_by('-id').first()
+        self.assertIn('Αλλαγή εξόδου', log.action)
+        self.assertEqual(json.loads(log.changes), {
+            'amount_in_currency': {'before': '50', 'after': '60'},
+            'traveler_paid': {'before': '50', 'after': '60'},
+        })
+
+        self.client.post(reverse('trips:expense_delete', args=[expense.pk]))
+        log = AuditLog.objects.order_by('-id').first()
+        self.assertIn('Διαγραφή εξόδου', log.action)
+        self.assertFalse(Expense.objects.exists())                                          

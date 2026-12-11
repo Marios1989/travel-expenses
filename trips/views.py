@@ -10,7 +10,7 @@ from .models import Trip, Expense, AdvancePayment, Project,Category, User, Compa
 from .forms import ExpenseForm, AdvancePaymentForm, TripForm, ProjectForm,CategoryForm, CompanyForm
 from .audit import (
     log_action, snapshot, diff,
-    EXPENSE_STATUS_FIELDS, ADVANCE_FIELDS, PROJECT_FIELDS, CATEGORY_FIELDS, TRIP_FIELDS,
+    EXPENSE_STATUS_FIELDS,EXPENSE_FIELDS, ADVANCE_FIELDS, PROJECT_FIELDS, CATEGORY_FIELDS, TRIP_FIELDS,
 )
 
 
@@ -43,15 +43,16 @@ def trip_detail(request, pk):
     """Αναλυτική προβολή ταξιδιού με τα έξοδα και τους υπολογισμούς τους"""
     trip = _get_accessible_trip(request.user, pk)
     totals = calculate_trip_totals(trip)
-
-  
     balance = totals['balance']
+    is_manager = _is_manager(request.user)
 
     context = {
         'trip': trip,
         'totals': totals,
         'balance': balance,
-        'is_manager': _is_manager(request.user),
+        'is_manager': is_manager,
+        # Ο manager δεν εγκρίνει/απορρίπτει έξοδα του δικού του ταξιδιού
+        'can_approve': is_manager and trip.traveler_id != request.user.id,
     }
     return render(request, 'trips/trip_detail.html', context)
 
@@ -60,16 +61,20 @@ def trip_detail(request, pk):
 def add_expense(request, trip_pk):
     """Προσθήκη νέου εξόδου σε συγκεκριμένο ταξίδι"""
     trip = _get_accessible_trip(request.user, trip_pk)
+    is_manager = _is_manager(request.user)
 
     if request.method == 'POST':
-        form = ExpenseForm(request.POST, instance=Expense(trip=trip))
+        form = ExpenseForm(request.POST, instance=Expense(trip=trip), is_manager=is_manager)
         if form.is_valid():
-            form.save()
+            expense = form.save()
+            log_action(request.user, 'Δημιουργία εξόδου', expense,
+                       diff({}, snapshot(expense, EXPENSE_FIELDS)), f'Ταξίδι {trip.code}')
             return redirect('trips:trip_detail', pk=trip.pk)
     else:
-        form = ExpenseForm(instance=Expense(trip=trip))
+        form = ExpenseForm(instance=Expense(trip=trip), is_manager=is_manager)
 
     return render(request, 'trips/add_expense.html', {'form': form, 'trip': trip})
+
 
 
 @login_required
@@ -100,17 +105,25 @@ def add_advance(request, trip_pk):
 @login_required
 def expense_edit(request, pk):
     expense = get_object_or_404(Expense, pk=pk)
-    if not _is_manager(request.user) and expense.trip.traveler != request.user:
+    is_manager = _is_manager(request.user)
+    if not is_manager and expense.trip.traveler != request.user:
         raise Http404()
+    if not is_manager and expense.status != 'PENDING':
+        raise PermissionDenied  # εγκεκριμένο ή απορριφθέν: κλειδωμένο για τον ταξιδιώτη
 
     trip_pk = expense.trip.pk
+    before = snapshot(expense, EXPENSE_FIELDS)  # πριν δημιουργηθεί η φόρμα
     if request.method == 'POST':
-        form = ExpenseForm(request.POST, instance=expense)
+        form = ExpenseForm(request.POST, instance=expense, is_manager=is_manager)
         if form.is_valid():
             form.save()
+            changes = diff(before, snapshot(expense, EXPENSE_FIELDS))
+            if changes:
+                log_action(request.user, 'Αλλαγή εξόδου', expense, changes,
+                           f'Ταξίδι {expense.trip.code}')
             return redirect('trips:trip_detail', pk=trip_pk)
     else:
-        form = ExpenseForm(instance=expense)
+        form = ExpenseForm(instance=expense, is_manager=is_manager)
 
     return render(request, 'trips/add_expense.html', {'form': form, 'trip': expense.trip})
 
@@ -118,11 +131,16 @@ def expense_edit(request, pk):
 @login_required
 def expense_delete(request, pk):
     expense = get_object_or_404(Expense, pk=pk)
-    if not _is_manager(request.user) and expense.trip.traveler != request.user:
+    is_manager = _is_manager(request.user)
+    if not is_manager and expense.trip.traveler != request.user:
         raise Http404()
+    if not is_manager and expense.status != 'PENDING':
+        raise PermissionDenied
 
     trip_pk = expense.trip.pk
     if request.method == 'POST':
+        log_action(request.user, 'Διαγραφή εξόδου', expense,
+                   diff(snapshot(expense, EXPENSE_FIELDS), {}), f'Ταξίδι {expense.trip.code}')
         expense.delete()
         return redirect('trips:trip_detail', pk=trip_pk)
     return render(request, 'trips/expense_confirm_delete.html', {'expense': expense})
@@ -177,6 +195,8 @@ def expense_approve(request, pk):
         raise PermissionDenied
 
     expense = get_object_or_404(Expense, pk=pk)
+    if expense.trip.traveler_id == request.user.id:
+        raise PermissionDenied  # όχι έγκριση στο δικό σου ταξίδι
     before = snapshot(expense, EXPENSE_STATUS_FIELDS)
     expense.status = 'APPROVED'
     expense.is_approved = True
@@ -193,6 +213,8 @@ def expense_reject(request, pk):
         raise PermissionDenied
 
     expense = get_object_or_404(Expense, pk=pk)
+    if expense.trip.traveler_id == request.user.id:
+        raise PermissionDenied  # όχι απόρριψη στο δικό σου ταξίδι
     before = snapshot(expense, EXPENSE_STATUS_FIELDS)
     expense.status = 'REJECTED'
     expense.is_approved = False
@@ -200,7 +222,6 @@ def expense_reject(request, pk):
     log_action(request.user, 'Απόρριψη εξόδου', expense,
                diff(before, snapshot(expense, EXPENSE_STATUS_FIELDS)))
     return redirect('trips:trip_detail', pk=expense.trip.pk)
-
 
 
 @login_required

@@ -8,6 +8,10 @@ ADVANCE_FIELDS = ['amount', 'date', 'reference']
 PROJECT_FIELDS = ['code', 'name', 'grant_agreement', 'is_active']
 CATEGORY_FIELDS = ['name', 'is_active']
 TRIP_FIELDS = ['code', 'title', 'project', 'traveler', 'start_date', 'end_date']
+EXPENSE_FIELDS = [
+    'category', 'date', 'amount_in_currency', 'currency', 'exchange_rate',
+    'corporate_paid', 'traveler_paid', 'description', 'status',
+]
 
 
 def _plain(value):
