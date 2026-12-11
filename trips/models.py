@@ -84,7 +84,7 @@ class Expense(models.Model):
         if self.amount_in_currency is not None:
             total = self.calculate_total()
             paid = (self.corporate_paid or Decimal('0.00')) + (self.traveler_paid or Decimal('0.00'))
-            if abs(total - paid) > Decimal('0.01'):
+            if  total != paid > Decimal('0.01'):
                 errors.append(
                     f"Εταιρεία + ταξιδιώτης = {paid:.2f} €, ενώ το ποσό σε EUR "
                     f"είναι {total:.2f} €. Τα δύο ποσά πρέπει να ταυτίζονται."

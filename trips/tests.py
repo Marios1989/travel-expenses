@@ -339,6 +339,11 @@ class ExpensePaymentSplitTestCase(BaseTripTestCase):
         self.assertContains(response, '115.00')
         self.assertContains(response, '170.00')
         self.assertEqual(self.trip.expenses.count(), 0)
+    
+    def test_one_cent_difference_is_rejected(self):
+        response = self.post(self.payload('170', '100', '69.99'))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.trip.expenses.count(), 0)    
 
     def test_matching_split_is_saved(self):
         self.post(self.payload('170', '100', '70'))

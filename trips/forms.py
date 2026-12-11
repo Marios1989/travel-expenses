@@ -1,5 +1,4 @@
 from django import forms
-from .models import Trip, Expense, AdvancePayment
 from .models import Trip, Expense, AdvancePayment, Project
 
 class ExpenseForm(forms.ModelForm):
