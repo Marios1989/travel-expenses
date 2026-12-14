@@ -1,8 +1,8 @@
-from decimal import Decimal
-from django.contrib.auth.models import AbstractUser
-from django.db import models
-from django.core.exceptions import ValidationError
 from decimal import Decimal, ROUND_HALF_UP
+
+from django.contrib.auth.models import AbstractUser
+from django.core.exceptions import ValidationError
+from django.db import models
 
 
 class User(AbstractUser):
@@ -10,15 +10,19 @@ class User(AbstractUser):
         ('traveler', 'Ταξιδιώτης'),
         ('manager', 'Διαχειριστής / Εγκριτής'),
     )
-    role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='traveler')
-    is_active = models.BooleanField(default=True)
+    role = models.CharField('Ρόλος', max_length=20, choices=ROLE_CHOICES, default='traveler')
+    is_active = models.BooleanField('Ενεργός', default=True)
 
 
 class Project(models.Model):
-    code = models.CharField(max_length=50, unique=True)
-    name = models.CharField(max_length=255)
-    grant_agreement = models.CharField(max_length=100, blank=True, null=True)
-    is_active = models.BooleanField(default=True)
+    code = models.CharField('Κωδικός', max_length=50, unique=True)
+    name = models.CharField('Όνομα', max_length=255)
+    grant_agreement = models.CharField('Grant Agreement', max_length=100, blank=True, null=True)
+    is_active = models.BooleanField('Ενεργό', default=True)
+
+    class Meta:
+        verbose_name = 'Έργο'
+        verbose_name_plural = 'Έργα'
 
     def __str__(self):
         if self.grant_agreement:
@@ -27,19 +31,29 @@ class Project(models.Model):
 
 
 class Category(models.Model):
-    name = models.CharField(max_length=100, unique=True)
-    is_active = models.BooleanField(default=True)
+    name = models.CharField('Όνομα', max_length=100, unique=True)
+    is_active = models.BooleanField('Ενεργή', default=True)
+
+    class Meta:
+        verbose_name = 'Κατηγορία εξόδου'
+        verbose_name_plural = 'Κατηγορίες εξόδων'
 
     def __str__(self):
         return self.name
 
 
 class AuditLog(models.Model):
-    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
-    timestamp = models.DateTimeField(auto_now_add=True)
-    action = models.CharField(max_length=255)
-    changes = models.TextField(blank=True, null=True)
-    comment = models.TextField(blank=True, null=True)
+    user = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, verbose_name='Χρήστης'
+    )
+    timestamp = models.DateTimeField('Ώρα', auto_now_add=True)
+    action = models.CharField('Ενέργεια', max_length=255)
+    changes = models.TextField('Αλλαγές', blank=True, null=True)
+    comment = models.TextField('Σχόλιο', blank=True, null=True)
+
+    class Meta:
+        verbose_name = 'Εγγραφή ιστορικού'
+        verbose_name_plural = 'Ιστορικό ενεργειών'
 
     def __str__(self):
         return f"[{self.timestamp}] {self.user}: {self.action}"
@@ -51,21 +65,37 @@ class Expense(models.Model):
         ('APPROVED', 'Εγκρίθηκε'),
         ('REJECTED', 'Απορρίφθηκε'),
     ]
-    trip = models.ForeignKey('Trip', on_delete=models.CASCADE, related_name='expenses')
-    category = models.ForeignKey(Category, on_delete=models.PROTECT)
-    date = models.DateField()
+    trip = models.ForeignKey(
+        'Trip', on_delete=models.CASCADE, related_name='expenses', verbose_name='Ταξίδι'
+    )
+    category = models.ForeignKey(
+        Category, on_delete=models.PROTECT, verbose_name='Κατηγορία'
+    )
+    date = models.DateField('Ημερομηνία')
 
-    amount_in_currency = models.DecimalField(max_digits=12, decimal_places=2)
-    currency = models.CharField(max_length=3, default='EUR')
-    exchange_rate = models.DecimalField(max_digits=10, decimal_places=6, default=Decimal('1.000000'))
-    corporate_paid = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
-    traveler_paid = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
+    amount_in_currency = models.DecimalField(
+        'Ποσό στο νόμισμα συναλλαγής', max_digits=12, decimal_places=2
+    )
+    currency = models.CharField('Νόμισμα', max_length=3, default='EUR')
+    exchange_rate = models.DecimalField(
+        'Ισοτιμία', max_digits=10, decimal_places=6, default=Decimal('1.000000')
+    )
+    corporate_paid = models.DecimalField(
+        'Πληρώθηκε από εταιρεία (EUR)', max_digits=12, decimal_places=2, default=Decimal('0.00')
+    )
+    traveler_paid = models.DecimalField(
+        'Πληρώθηκε από ταξιδιώτη (EUR)', max_digits=12, decimal_places=2, default=Decimal('0.00')
+    )
 
-    description = models.TextField(blank=True, null=True)
-    rejection_reason = models.TextField(blank=True, null=True)
-    is_active = models.BooleanField(default=True)
-    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='PENDING')
-    is_approved = models.BooleanField(default=False)
+    description = models.TextField('Περιγραφή', blank=True, null=True)
+    rejection_reason = models.TextField('Λόγος απόρριψης', blank=True, null=True)
+    is_active = models.BooleanField('Ενεργό', default=True)
+    status = models.CharField('Κατάσταση', max_length=10, choices=STATUS_CHOICES, default='PENDING')
+    is_approved = models.BooleanField('Εγκεκριμένο', default=False)
+
+    class Meta:
+        verbose_name = 'Έξοδο'
+        verbose_name_plural = 'Έξοδα'
 
     def clean(self):
         super().clean()
@@ -84,7 +114,7 @@ class Expense(models.Model):
         if self.amount_in_currency is not None:
             total = self.calculate_total()
             paid = (self.corporate_paid or Decimal('0.00')) + (self.traveler_paid or Decimal('0.00'))
-            if  total != paid > Decimal('0.01'):
+            if total != paid:
                 errors.append(
                     f"Εταιρεία + ταξιδιώτης = {paid:.2f} €, ενώ το ποσό σε EUR "
                     f"είναι {total:.2f} €. Τα δύο ποσά πρέπει να ταυτίζονται."
@@ -96,7 +126,7 @@ class Expense(models.Model):
     def save(self, *args, **kwargs):
         self.is_approved = (self.status == 'APPROVED')
         super().save(*args, **kwargs)
-        
+
     def calculate_total(self):
         rate = self.exchange_rate if self.exchange_rate and self.exchange_rate > 0 else Decimal('1')
         if self.currency == 'EUR':
@@ -104,20 +134,25 @@ class Expense(models.Model):
         else:
             eur_amount = self.amount_in_currency / rate
         return eur_amount.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-    
 
-    def __str__(self):    
+    def __str__(self):
         return f"{self.date} - {self.category}: {self.amount_in_currency} {self.currency}"
 
 
 class AdvancePayment(models.Model):
-    trip = models.ForeignKey('Trip', on_delete=models.CASCADE, related_name='advances')
-    amount = models.DecimalField(max_digits=12, decimal_places=2)
-    date = models.DateField()
-    reference = models.CharField(max_length=100, blank=True, null=True)
+    trip = models.ForeignKey(
+        'Trip', on_delete=models.CASCADE, related_name='advances', verbose_name='Ταξίδι'
+    )
+    amount = models.DecimalField('Ποσό (EUR)', max_digits=12, decimal_places=2)
+    date = models.DateField('Ημερομηνία')
+    reference = models.CharField('Αναφορά', max_length=100, blank=True, null=True)
+
+    class Meta:
+        verbose_name = 'Προκαταβολή'
+        verbose_name_plural = 'Προκαταβολές'
 
     def __str__(self):
-        return f"Advance {self.amount} EUR for {self.trip}"
+        return f"Προκαταβολή {self.amount} € για {self.trip}"
 
 
 class Trip(models.Model):
@@ -128,14 +163,22 @@ class Trip(models.Model):
         ('rejected', 'Απορρίφθηκε'),
         ('closed', 'Ολοκληρώθηκε'),
     )
-    code = models.CharField(max_length=50, unique=True, blank=True, editable=False)
-    title = models.CharField(max_length=255)
-    traveler = models.ForeignKey(User, on_delete=models.PROTECT, related_name='trips')
-    project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name='trips')
-    start_date = models.DateField()
-    end_date = models.DateField()
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='draft')
-    is_active = models.BooleanField(default=True)
+    code = models.CharField('Κωδικός', max_length=50, unique=True, blank=True, editable=False)
+    title = models.CharField('Τίτλος', max_length=255)
+    traveler = models.ForeignKey(
+        User, on_delete=models.PROTECT, related_name='trips', verbose_name='Ταξιδιώτης'
+    )
+    project = models.ForeignKey(
+        Project, on_delete=models.PROTECT, related_name='trips', verbose_name='Έργο'
+    )
+    start_date = models.DateField('Έναρξη')
+    end_date = models.DateField('Λήξη')
+    status = models.CharField('Κατάσταση', max_length=20, choices=STATUS_CHOICES, default='draft')
+    is_active = models.BooleanField('Ενεργό', default=True)
+
+    class Meta:
+        verbose_name = 'Ταξίδι'
+        verbose_name_plural = 'Ταξίδια'
 
     def save(self, *args, **kwargs):
         if not self.code:
@@ -158,14 +201,27 @@ class Trip(models.Model):
 
 
 class Settlement(models.Model):
-    trip = models.OneToOneField(Trip, on_delete=models.CASCADE, related_name='settlement')
-    calculated_balance = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
-    already_paid_refunds = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
-    final_payable = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
-    is_closed = models.BooleanField(default=False)
+    trip = models.OneToOneField(
+        Trip, on_delete=models.CASCADE, related_name='settlement', verbose_name='Ταξίδι'
+    )
+    calculated_balance = models.DecimalField(
+        'Υπολογισμένο υπόλοιπο', max_digits=12, decimal_places=2, default=Decimal('0.00')
+    )
+    already_paid_refunds = models.DecimalField(
+        'Ήδη καταβληθείσες επιστροφές', max_digits=12, decimal_places=2, default=Decimal('0.00')
+    )
+    final_payable = models.DecimalField(
+        'Τελικό πληρωτέο', max_digits=12, decimal_places=2, default=Decimal('0.00')
+    )
+    is_closed = models.BooleanField('Κλειστή', default=False)
+
+    class Meta:
+        verbose_name = 'Εκκαθάριση'
+        verbose_name_plural = 'Εκκαθαρίσεις'
 
     def __str__(self):
-        return f"Settlement for {self.trip} - Balance: {self.calculated_balance}"
+        return f"Εκκαθάριση {self.trip} - Υπόλοιπο: {self.calculated_balance}"
+
 
 class CompanySettings(models.Model):
     """Στοιχεία εταιρείας (μία μόνο εγγραφή), για το PDF αργότερα."""
@@ -188,4 +244,4 @@ class CompanySettings(models.Model):
         return obj
 
     def __str__(self):
-        return self.name    
+        return self.name

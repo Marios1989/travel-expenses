@@ -4,12 +4,12 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
-
+import re
 import json 
 from trips.audit import log_action
 
 from trips.calculators import calculate_trip_totals
-from trips.models import AdvancePayment,AuditLog, Category,CompanySettings, Expense, Project, Trip
+from trips.models import AdvancePayment,AuditLog, Category,CompanySettings, Expense, Project,Settlement, Trip
 
 User = get_user_model()
 
@@ -980,4 +980,172 @@ class PermissionRulesTestCase(BaseTripTestCase):
         self.client.post(reverse('trips:expense_delete', args=[expense.pk]))
         log = AuditLog.objects.order_by('-id').first()
         self.assertIn('Διαγραφή εξόδου', log.action)
-        self.assertFalse(Expense.objects.exists())                                          
+        self.assertFalse(Expense.objects.exists())  
+
+class AdminLockdownTestCase(BaseTripTestCase):
+    def setUp(self):
+        super().setUp()
+        self.boss = User.objects.create_superuser('boss', password='test-pass-123')
+        self.client.login(username='boss', password='test-pass-123')
+
+    def expense_form_data(self, expense, **overrides):
+        data = {
+            'trip': expense.trip_id, 'category': expense.category_id,
+            'date': '2026-11-19', 'description': '', 'rejection_reason': '',
+            'is_active': 'on',
+        }
+        data.update(overrides)
+        return data
+
+    # --- Έξοδα: μόνο για ανάγνωση τα κρίσιμα πεδία ---
+    def test_expense_status_and_amounts_are_read_only_in_admin(self):
+        expense = self.make_expense()
+        url = reverse('admin:trips_expense_change', args=[expense.pk])
+        form = self.client.get(url).context['adminform'].form
+        for name in ('status', 'is_approved', 'amount_in_currency', 'currency',
+                     'exchange_rate', 'corporate_paid', 'traveler_paid'):
+            self.assertNotIn(name, form.fields)
+        response = self.client.post(url, self.expense_form_data(
+            expense, description='Νέα', status='APPROVED',
+            amount_in_currency='1', traveler_paid='1',
+        ))
+        self.assertEqual(response.status_code, 302)
+        expense.refresh_from_db()
+        self.assertEqual(expense.status, 'PENDING')
+        self.assertFalse(expense.is_approved)
+        self.assertEqual(expense.amount_in_currency, Decimal('100.00'))
+        self.assertEqual(expense.description, 'Νέα')
+
+    def test_expense_cannot_be_added_or_deleted_in_admin(self):
+        expense = self.make_expense()
+        self.assertEqual(self.client.get(reverse('admin:trips_expense_add')).status_code, 403)
+        delete = reverse('admin:trips_expense_delete', args=[expense.pk])
+        self.assertEqual(self.client.get(delete).status_code, 403)
+
+    def test_trip_status_and_code_are_read_only_in_admin(self):
+        url = reverse('admin:trips_trip_change', args=[self.trip.pk])
+        form = self.client.get(url).context['adminform'].form
+        self.assertNotIn('status', form.fields)
+        self.assertNotIn('code', form.fields)
+
+    # --- Χωρίς διαγραφή, με απενεργοποίηση ---
+    def test_delete_is_removed_for_users_catalogs_trips_and_advances(self):
+        advance = AdvancePayment.objects.create(
+            trip=self.trip, amount=Decimal('5.00'), date=date(2026, 11, 17))
+        targets = {
+            'user': self.traveler, 'project': self.project, 'category': self.category,
+            'trip': self.trip, 'advancepayment': advance,
+        }
+        for model, obj in targets.items():
+            url = reverse(f'admin:trips_{model}_delete', args=[obj.pk])
+            self.assertEqual(self.client.get(url).status_code, 403, model)
+
+    def test_deactivate_action_replaces_delete_selected_and_is_logged(self):
+        url = reverse('admin:trips_project_changelist')
+        page = self.client.get(url)
+        self.assertContains(page, 'deactivate_selected')
+        self.assertNotContains(page, 'delete_selected')
+
+        self.client.post(url, {
+            'action': 'deactivate_selected', '_selected_action': [self.project.pk], 'index': 0,
+        })
+        self.project.refresh_from_db()
+        self.assertFalse(self.project.is_active)
+        self.assertTrue(Project.objects.filter(pk=self.project.pk).exists())
+        log = AuditLog.objects.order_by('-id').first()
+        self.assertEqual(log.user, self.boss)
+        self.assertIn('Απενεργοποίηση', log.action)
+        self.assertEqual(json.loads(log.changes)['is_active'], {'before': True, 'after': False})
+
+        self.client.post(url, {
+            'action': 'activate_selected', '_selected_action': [self.project.pk], 'index': 0,
+        })
+        self.project.refresh_from_db()
+        self.assertTrue(self.project.is_active)
+
+    def test_user_deactivate_action_skips_own_account(self):
+        url = reverse('admin:trips_user_changelist')
+        self.client.post(url, {
+            'action': 'deactivate_selected',
+            '_selected_action': [self.boss.pk, self.traveler.pk], 'index': 0,
+        })
+        self.boss.refresh_from_db()
+        self.traveler.refresh_from_db()
+        self.assertTrue(self.boss.is_active)
+        self.assertFalse(self.traveler.is_active)
+
+    # --- Ιστορικό: μόνο ανάγνωση ---
+    def test_auditlog_is_read_only_in_admin(self):
+        log_action(self.manager, 'Δοκιμή')
+        log = AuditLog.objects.get()
+        self.assertEqual(self.client.get(reverse('admin:trips_auditlog_add')).status_code, 403)
+        change = reverse('admin:trips_auditlog_change', args=[log.pk])
+        self.assertEqual(self.client.get(change).status_code, 200)
+        self.assertEqual(self.client.post(change, {'action': 'hack'}).status_code, 403)
+        delete = reverse('admin:trips_auditlog_delete', args=[log.pk])
+        self.assertEqual(self.client.get(delete).status_code, 403)
+        log.refresh_from_db()
+        self.assertEqual(log.action, 'Δοκιμή')
+
+    # --- Κάθε αλλαγή από το admin καταγράφεται ---
+    def test_admin_project_change_is_logged_with_before_and_after(self):
+        url = reverse('admin:trips_project_change', args=[self.project.pk])
+        self.client.post(url, {
+            'code': 'PRJ01', 'name': 'Νέο όνομα', 'grant_agreement': '777', 'is_active': 'on',
+        })
+        log = AuditLog.objects.order_by('-id').first()
+        self.assertEqual(log.user, self.boss)
+        self.assertIn('admin', log.action)
+        self.assertEqual(log.comment, 'Από το Django admin')
+        changes = json.loads(log.changes)
+        self.assertEqual(changes['name']['after'], 'Νέο όνομα')
+        self.assertEqual(changes['grant_agreement'], {'before': None, 'after': '777'})
+        self.assertNotIn('code', changes)
+
+    def test_admin_creation_is_logged(self):
+        self.client.post(reverse('admin:trips_project_add'), {
+            'code': 'ALFIE', 'name': 'Alfie', 'grant_agreement': '99', 'is_active': 'on',
+        })
+        log = AuditLog.objects.order_by('-id').first()
+        self.assertIn('Δημιουργία από admin', log.action)
+        self.assertEqual(json.loads(log.changes)['code']['after'], 'ALFIE')
+
+    def test_admin_expense_edit_is_logged(self):
+        expense = self.make_expense()
+        url = reverse('admin:trips_expense_change', args=[expense.pk])
+        self.client.post(url, self.expense_form_data(expense, description='Από admin'))
+        log = AuditLog.objects.order_by('-id').first()
+        self.assertEqual(log.user, self.boss)
+        self.assertEqual(
+            json.loads(log.changes), {'description': {'before': None, 'after': 'Από admin'}}
+        )
+
+    # --- Εμφάνιση ---
+    def test_expense_list_shows_trip_traveler_category_amount_and_filters(self):
+        self.make_expense()
+        page = self.client.get(reverse('admin:trips_expense_changelist'))
+        self.assertContains(page, 'TRIP01')
+        self.assertContains(page, 'traveler1')
+        self.assertContains(page, 'Διαμονή')
+        self.assertContains(page, '100.00 EUR')
+        self.assertContains(page, 'Σε εκκρεμότητα')
+        self.assertContains(page, 'status__exact')
+
+    def test_settlement_is_not_in_admin_but_auditlog_is(self):
+        index = self.client.get(reverse('admin:index'))
+        self.assertNotContains(index, '/trips/settlement/')
+        self.assertContains(index, '/trips/auditlog/')
+
+    def test_models_and_fields_have_greek_names(self):
+        models_ = (Project, Category, AuditLog, Expense, AdvancePayment,
+                   Trip, Settlement, CompanySettings)
+        for model in models_:
+            self.assertIsNone(re.search('[A-Za-z]', str(model._meta.verbose_name)), model)
+            self.assertIsNone(re.search('[A-Za-z]', str(model._meta.verbose_name_plural)), model)
+            for field in model._meta.concrete_fields:
+                if field.primary_key:
+                    continue
+                self.assertNotEqual(
+                    str(field.verbose_name), field.name.replace('_', ' '), (model, field.name))
+        self.assertEqual(str(User._meta.get_field('role').verbose_name), 'Ρόλος')
+        self.assertEqual(str(User._meta.get_field('is_active').verbose_name), 'Ενεργός')                                                
