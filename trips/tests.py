@@ -4,6 +4,9 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
+from django.conf import settings
+from django.core.management import call_command
+
 import re
 import json 
 from trips.audit import log_action
@@ -1148,4 +1151,102 @@ class AdminLockdownTestCase(BaseTripTestCase):
                 self.assertNotEqual(
                     str(field.verbose_name), field.name.replace('_', ' '), (model, field.name))
         self.assertEqual(str(User._meta.get_field('role').verbose_name), 'Ρόλος')
-        self.assertEqual(str(User._meta.get_field('is_active').verbose_name), 'Ενεργός')                                                
+        self.assertEqual(str(User._meta.get_field('is_active').verbose_name), 'Ενεργός')  
+
+class AccessMatrixTestCase(BaseTripTestCase):
+    """Όλες οι σελίδες διαχείρισης: ταξιδιώτης 403, manager 200, ανώνυμος στο login."""
+
+    def page_urls(self):
+        return [
+            reverse('trips:project_list'),
+            reverse('trips:project_add'),
+            reverse('trips:project_edit', args=[self.project.pk]),
+            reverse('trips:category_list'),
+            reverse('trips:category_add'),
+            reverse('trips:category_edit', args=[self.category.pk]),
+            reverse('trips:user_list'),
+            reverse('trips:company_edit'),
+            reverse('trips:add_advance', args=[self.trip.pk]),
+        ]
+
+    def toggle_urls(self):
+        return [
+            reverse('trips:project_toggle', args=[self.project.pk]),
+            reverse('trips:category_toggle', args=[self.category.pk]),
+            reverse('trips:user_toggle', args=[self.other_traveler.pk]),
+        ]
+
+    def test_traveler_gets_403_on_every_management_page(self):
+        self.client.login(username='traveler1', password='test-pass-123')
+        for url in self.page_urls():
+            self.assertEqual(self.client.get(url).status_code, 403, url)
+        for url in self.toggle_urls():
+            self.assertEqual(self.client.post(url).status_code, 403, url)
+
+    def test_manager_can_open_every_management_page(self):
+        self.client.login(username='manager1', password='test-pass-123')
+        for url in self.page_urls():
+            self.assertEqual(self.client.get(url).status_code, 200, url)
+
+    def test_anonymous_is_redirected_to_login_everywhere(self):
+        for url in self.page_urls():
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 302, url)
+            self.assertIn('/accounts/login/', response['Location'], url)
+        for url in self.toggle_urls():
+            response = self.client.post(url)
+            self.assertEqual(response.status_code, 302, url)
+            self.assertIn('/accounts/login/', response['Location'], url)
+
+    def test_traveler_cannot_change_project_or_category_by_post(self):
+        self.client.login(username='traveler1', password='test-pass-123')
+        response = self.client.post(
+            reverse('trips:project_edit', args=[self.project.pk]),
+            {'code': 'PRJ01', 'name': 'Χακαρισμένο', 'is_active': 'on'},
+        )
+        self.assertEqual(response.status_code, 403)
+        response = self.client.post(
+            reverse('trips:category_edit', args=[self.category.pk]),
+            {'name': 'Χακαρισμένη', 'is_active': 'on'},
+        )
+        self.assertEqual(response.status_code, 403)
+        self.project.refresh_from_db()
+        self.category.refresh_from_db()
+        self.assertEqual(self.project.name, 'Ερευνητικό Έργο Α')
+        self.assertEqual(self.category.name, 'Διαμονή')
+        self.assertEqual(AuditLog.objects.count(), 0)
+
+
+class AdminImmutabilityTestCase(BaseTripTestCase):
+    def setUp(self):
+        super().setUp()
+        User.objects.create_superuser('boss', password='test-pass-123')
+        self.client.login(username='boss', password='test-pass-123')
+
+    def test_auditlog_cannot_be_bulk_deleted_from_admin(self):
+        log_action(self.manager, 'Δοκιμή')
+        log = AuditLog.objects.get()
+        url = reverse('admin:trips_auditlog_changelist')
+        self.client.post(url, {
+            'action': 'delete_selected', '_selected_action': [log.pk], 'post': 'yes',
+        })
+        self.assertEqual(AuditLog.objects.count(), 1)
+
+    def test_expenses_cannot_be_bulk_deleted_from_admin(self):
+        expense = self.make_expense()
+        url = reverse('admin:trips_expense_changelist')
+        self.client.post(url, {
+            'action': 'delete_selected', '_selected_action': [expense.pk], 'post': 'yes',
+        })
+        self.assertTrue(Expense.objects.filter(pk=expense.pk).exists())
+
+class ProjectSettingsTestCase(TestCase):
+    def test_no_missing_migrations(self):
+        try:
+            call_command('makemigrations', check=True, dry_run=True, verbosity=0)
+        except SystemExit:
+            self.fail('Υπάρχουν αλλαγές μοντέλων χωρίς migration. Τρέξε makemigrations και ανέβασέ το.')
+
+    def test_language_and_timezone_are_greek(self):
+        self.assertEqual(settings.LANGUAGE_CODE, 'el')
+        self.assertEqual(settings.TIME_ZONE, 'Europe/Athens')                                              
