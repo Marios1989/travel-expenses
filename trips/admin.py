@@ -120,7 +120,7 @@ class ExpenseAdmin(AuditedAdminMixin, admin.ModelAdmin):
     list_select_related = ('trip', 'trip__traveler', 'category')
     # Εγκρίσεις και ποσά αλλάζουν μόνο μέσα από την εφαρμογή
     readonly_fields = (
-        'status', 'is_approved', 'amount_in_currency', 'currency',
+        'trip','status', 'is_approved', 'amount_in_currency', 'currency',
         'exchange_rate', 'corporate_paid', 'traveler_paid',
     )
 
