@@ -1,8 +1,14 @@
 from decimal import Decimal, ROUND_HALF_UP
 
-from django.contrib.auth.models import AbstractUser
+from django.contrib.auth.models import AbstractUser, UserManager as DjangoUserManager
 from django.core.exceptions import ValidationError
 from django.db import models
+
+class UserManager(DjangoUserManager):
+    def create_superuser(self, username, email=None, password=None, **extra_fields):
+        # Ο λογαριασμός διαχειριστή είναι πάντα manager, όχι ταξιδιώτης
+        extra_fields.setdefault('role', 'manager')
+        return super().create_superuser(username, email, password, **extra_fields)
 
 
 class User(AbstractUser):
@@ -12,6 +18,18 @@ class User(AbstractUser):
     )
     role = models.CharField('Ρόλος', max_length=20, choices=ROLE_CHOICES, default='traveler')
     is_active = models.BooleanField('Ενεργός', default=True)
+
+    objects = UserManager()
+
+    def save(self, *args, **kwargs):
+        # Ο ταξιδιώτης δεν μπορεί να είναι staff ή superuser
+        if self.role == 'traveler' and (self.is_staff or self.is_superuser):
+            self.is_staff = False
+            self.is_superuser = False
+            update_fields = kwargs.get('update_fields')
+            if update_fields is not None:
+                kwargs['update_fields'] = set(update_fields) | {'is_staff', 'is_superuser'}
+        super().save(*args, **kwargs)    
 
 
 class Project(models.Model):

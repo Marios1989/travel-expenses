@@ -1249,4 +1249,51 @@ class ProjectSettingsTestCase(TestCase):
 
     def test_language_and_timezone_are_greek(self):
         self.assertEqual(settings.LANGUAGE_CODE, 'el')
-        self.assertEqual(settings.TIME_ZONE, 'Europe/Athens')                                              
+        self.assertEqual(settings.TIME_ZONE, 'Europe/Athens')  
+
+class TravelerAdminAccessTestCase(BaseTripTestCase):
+    def test_traveler_cannot_be_staff_or_superuser_on_create(self):
+        user = User.objects.create_user(
+            'sneaky', password='test-pass-123', role='traveler',
+            is_staff=True, is_superuser=True,
+        )
+        user.refresh_from_db()
+        self.assertFalse(user.is_staff)
+        self.assertFalse(user.is_superuser)
+
+    def test_demoting_to_traveler_removes_staff_status(self):
+        user = User.objects.create_user(
+            'mgr2', password='test-pass-123', role='manager', is_staff=True
+        )
+        self.assertTrue(User.objects.get(pk=user.pk).is_staff)
+        user.role = 'traveler'
+        user.save()
+        user.refresh_from_db()
+        self.assertFalse(user.is_staff)
+
+    def test_manager_keeps_staff_status(self):
+        user = User.objects.create_user(
+            'mgr3', password='test-pass-123', role='manager', is_staff=True
+        )
+        user.refresh_from_db()
+        self.assertTrue(user.is_staff)
+
+    def test_createsuperuser_creates_a_manager_who_stays_superuser(self):
+        boss = User.objects.create_superuser('boss', password='test-pass-123')
+        self.assertEqual(boss.role, 'manager')
+        self.client.login(username='boss', password='test-pass-123')  # ενημερώνει last_login
+        boss.refresh_from_db()
+        self.assertTrue(boss.is_superuser)
+        self.assertTrue(boss.is_staff)
+
+    def test_traveler_is_redirected_to_login_when_opening_admin(self):
+        self.client.login(username='traveler1', password='test-pass-123')
+        response = self.client.get(reverse('admin:index'))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/admin/login/', response['Location'])
+
+    def test_traveler_cannot_open_admin_model_pages(self):
+        self.client.login(username='traveler1', password='test-pass-123')
+        for name in ('trips_trip_changelist', 'trips_expense_changelist', 'trips_user_changelist'):
+            response = self.client.get(reverse(f'admin:{name}'))
+            self.assertEqual(response.status_code, 302, name)                                                    
