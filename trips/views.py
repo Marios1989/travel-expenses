@@ -10,7 +10,7 @@ from .models import Trip, Expense, AdvancePayment, Project,Category, User, Compa
 from .forms import ExpenseForm, AdvancePaymentForm, TripForm, ProjectForm,CategoryForm, CompanyForm
 from .audit import (
     log_action, snapshot, diff,
-    EXPENSE_STATUS_FIELDS,EXPENSE_FIELDS, ADVANCE_FIELDS, PROJECT_FIELDS, CATEGORY_FIELDS, TRIP_FIELDS,
+    EXPENSE_STATUS_FIELDS,EXPENSE_FIELDS, ADVANCE_FIELDS, PROJECT_FIELDS, CATEGORY_FIELDS, TRIP_FIELDS,AMOUNT_FIELDS,COMPANY_FIELDS,
 )
 
 
@@ -116,11 +116,27 @@ def expense_edit(request, pk):
     if request.method == 'POST':
         form = ExpenseForm(request.POST, instance=expense, is_manager=is_manager)
         if form.is_valid():
+            # Μετά το is_valid η instance έχει ήδη τις νέες τιμές της φόρμας
+            amounts_changed = bool(diff(
+                {name: before[name] for name in AMOUNT_FIELDS},
+                snapshot(expense, AMOUNT_FIELDS),
+            ))
+            reopened = before['status'] == 'APPROVED' and amounts_changed
+            if reopened:
+                expense.status = 'PENDING'  # το save() μηδενίζει και το is_approved
             form.save()
             changes = diff(before, snapshot(expense, EXPENSE_FIELDS))
             if changes:
-                log_action(request.user, 'Αλλαγή εξόδου', expense, changes,
-                           f'Ταξίδι {expense.trip.code}')
+                comment = f'Ταξίδι {expense.trip.code}'
+                if reopened:
+                    comment += ' · Επιστροφή σε εκκρεμότητα λόγω αλλαγής ποσών'
+                log_action(request.user, 'Αλλαγή εξόδου', expense, changes, comment)
+            if reopened:
+                messages.warning(
+                    request,
+                    'Το έξοδο επέστρεψε σε «Σε εκκρεμότητα», γιατί άλλαξαν τα ποσά. '
+                    'Χρειάζεται νέα έγκριση.',
+                )
             return redirect('trips:trip_detail', pk=trip_pk)
     else:
         form = ExpenseForm(instance=expense, is_manager=is_manager)

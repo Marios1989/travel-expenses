@@ -1296,4 +1296,89 @@ class TravelerAdminAccessTestCase(BaseTripTestCase):
         self.client.login(username='traveler1', password='test-pass-123')
         for name in ('trips_trip_changelist', 'trips_expense_changelist', 'trips_user_changelist'):
             response = self.client.get(reverse(f'admin:{name}'))
-            self.assertEqual(response.status_code, 302, name)                                                    
+            self.assertEqual(response.status_code, 302, name)
+
+class ReopenApprovedExpenseTestCase(BaseTripTestCase):
+    def approved_expense(self, status='APPROVED'):
+        return Expense.objects.create(
+            trip=self.trip, category=self.category, date=date(2026, 11, 19),
+            amount_in_currency=Decimal('100.00'),
+            corporate_paid=Decimal('60.00'), traveler_paid=Decimal('40.00'),
+            status=status,
+        )
+
+    def payload(self, **overrides):
+        data = {
+            'category': self.category.pk, 'date': '2026-11-19',
+            'amount_in_currency': '100', 'currency': 'EUR',
+            'exchange_rate': '1.000000', 'corporate_paid': '60',
+            'traveler_paid': '40', 'description': 'Δοκιμή',
+        }
+        data.update(overrides)
+        return data
+
+    def edit(self, expense, **overrides):
+        self.client.login(username='manager1', password='test-pass-123')
+        return self.client.post(
+            reverse('trips:expense_edit', args=[expense.pk]),
+            self.payload(**overrides), follow=True,
+        )
+
+    def test_changing_amounts_reopens_approved_expense(self):
+        expense = self.approved_expense()
+        response = self.edit(expense, amount_in_currency='150', traveler_paid='90')
+        expense.refresh_from_db()
+        self.assertEqual(expense.status, 'PENDING')
+        self.assertFalse(expense.is_approved)
+        self.assertEqual(expense.amount_in_currency, Decimal('150.00'))
+        self.assertContains(response, 'επέστρεψε')
+        self.assertContains(response, 'alert-warning')
+
+    def test_reopening_is_logged_with_status_change(self):
+        expense = self.approved_expense()
+        self.edit(expense, amount_in_currency='150', traveler_paid='90')
+        log = AuditLog.objects.order_by('-id').first()
+        self.assertEqual(log.user, self.manager)
+        self.assertIn('Επιστροφή σε εκκρεμότητα', log.comment)
+        self.assertEqual(
+            json.loads(log.changes)['status'], {'before': 'APPROVED', 'after': 'PENDING'}
+        )
+
+    def test_changing_only_the_payment_split_also_reopens(self):
+        expense = self.approved_expense()
+        self.edit(expense, corporate_paid='50', traveler_paid='50')
+        expense.refresh_from_db()
+        self.assertEqual(expense.status, 'PENDING')
+
+    def test_changing_only_the_description_keeps_approval(self):
+        expense = self.approved_expense()
+        response = self.edit(expense, description='Νέα περιγραφή')
+        expense.refresh_from_db()
+        self.assertEqual(expense.status, 'APPROVED')
+        self.assertTrue(expense.is_approved)
+        self.assertNotContains(response, 'επέστρεψε')
+
+    def test_saving_without_changes_keeps_approval_and_adds_no_log(self):
+        expense = self.approved_expense()
+        self.edit(expense,description='')
+        expense.refresh_from_db()
+        self.assertEqual(expense.status, 'APPROVED')
+        self.assertEqual(AuditLog.objects.count(), 0)
+
+    def test_pending_and_rejected_expenses_keep_their_status(self):
+        for status in ('PENDING', 'REJECTED'):
+            expense = self.approved_expense(status=status)
+            self.edit(expense, amount_in_currency='150', traveler_paid='90')
+            expense.refresh_from_db()
+            self.assertEqual(expense.status, status)
+
+
+class MessageColorTestCase(BaseTripTestCase):
+    def test_message_tags_set_the_alert_color(self):
+        self.client.login(username='manager1', password='test-pass-123')
+        response = self.client.post(
+            reverse('trips:company_edit'),
+            {'name': 'Catalink Ltd', 'vat_number': ''}, follow=True,
+        )
+        self.assertContains(response, 'alert-success')
+        self.assertNotContains(response, 'alert-warning')                                                                

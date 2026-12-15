@@ -28,7 +28,7 @@
 
     <div class="container mb-5">
         {% for message in messages %}
-        <div class="alert alert-success">{{ message }}</div>
+        <div class="alert alert-{% if message.tags == 'error' %}danger{% elif message.tags %}{{ message.tags }}{% else %}info{% endif %}">{{ message }}</div>
         {% endfor %}
         {% block content %}{% endblock %}
     </div>
