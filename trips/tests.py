@@ -1381,4 +1381,33 @@ class MessageColorTestCase(BaseTripTestCase):
             {'name': 'Catalink Ltd', 'vat_number': ''}, follow=True,
         )
         self.assertContains(response, 'alert-success')
-        self.assertNotContains(response, 'alert-warning')                                                                
+        self.assertNotContains(response, 'alert-warning')   
+
+class CompanyAuditTestCase(BaseTripTestCase):
+    def test_company_change_is_logged_with_before_and_after(self):
+        self.client.login(username='manager1', password='test-pass-123')
+        self.client.post(
+            reverse('trips:company_edit'),
+            {'name': 'Catalink Ltd', 'vat_number': '123456789'},
+        )
+        log = AuditLog.objects.order_by('-id').first()
+        self.assertEqual(log.user, self.manager)
+        self.assertIn('Αλλαγή στοιχείων εταιρείας', log.action)
+        self.assertEqual(
+            json.loads(log.changes),
+            {'vat_number': {'before': None, 'after': '123456789'}},
+        )
+
+    def test_saving_company_without_change_is_not_logged(self):
+        self.client.login(username='manager1', password='test-pass-123')
+        self.client.post(
+            reverse('trips:company_edit'), {'name': 'Catalink Ltd', 'vat_number': ''}
+        )
+        self.assertEqual(AuditLog.objects.count(), 0)
+
+    def test_denied_company_edit_leaves_no_log(self):
+        self.client.login(username='traveler1', password='test-pass-123')
+        self.client.post(
+            reverse('trips:company_edit'), {'name': 'Χακαρισμένο', 'vat_number': '1'}
+        )
+        self.assertEqual(AuditLog.objects.count(), 0)                                                                     

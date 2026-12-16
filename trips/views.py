@@ -386,10 +386,14 @@ def company_edit(request):
     if not _is_manager(request.user):
         raise PermissionDenied
     company = CompanySettings.get_solo()
+    before = snapshot(company, COMPANY_FIELDS)  # πριν δημιουργηθεί η φόρμα
     if request.method == 'POST':
         form = CompanyForm(request.POST, instance=company)
         if form.is_valid():
             form.save()
+            changes = diff(before, snapshot(company, COMPANY_FIELDS))
+            if changes:
+                log_action(request.user, 'Αλλαγή στοιχείων εταιρείας', company, changes)
             messages.success(request, 'Τα στοιχεία της εταιρείας αποθηκεύτηκαν.')
             return redirect('trips:company_edit')
     else:
